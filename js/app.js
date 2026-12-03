@@ -516,7 +516,9 @@ function vTarjetas() {
   const firma = firmaCalendario(), guardada = localStorage.getItem('fin-cal-firma');
   const hayFechas = generarICS().n > 0;
   const estado = !hayFechas ? '' : !guardada ? `<div class="tip warn" style="margin:10px 0 0">Todavía no has agregado tus fechas al calendario.</div>` : guardada !== firma ? `<div class="tip warn" style="margin:10px 0 0">Cambiaste tarjetas, préstamo o suscripciones. Vuelve a agregar al calendario para que los avisos estén al día.</div>` : `<div class="tip ok" style="margin:10px 0 0">Tu calendario está al día.</div>`;
-  h += `<h2>Alertas</h2><div class="card"><p class="sub">Pasa a tu calendario las fechas de corte y de pago de los próximos 12 meses, con avisos 5 y 2 días antes del pago, el mismo día del corte y 2 días antes de cada suscripción.</p>${estado}<div class="btns" style="margin-top:10px"><button class="btn pri" data-a="calendario">Agregar al calendario</button></div></div>`;
+  h += D().ajustes.calToken
+    ? `<h2>Alertas</h2><div class="card"><p class="sub">📅 Tienes el <b>calendario automático</b>: las fechas de corte, pago, cuotas y suscripciones se actualizan solas en tu iPhone (si ya te suscribiste desde Ajustes). Además, el bot de Telegram te avisa a las 8:00, 12:00 y 20:00.</p><div class="btns" style="margin-top:10px"><button class="btn" data-a="vista" data-v="ajustes">Ver en Ajustes</button></div></div>`
+    : `<h2>Alertas</h2><div class="card"><p class="sub">Pasa a tu calendario las fechas de corte y de pago de los próximos 12 meses, con avisos 5 y 2 días antes del pago, el mismo día del corte y 2 días antes de cada suscripción.</p>${estado}<div class="btns" style="margin-top:10px"><button class="btn pri" data-a="calendario">Agregar al calendario</button></div><p class="hint" style="margin-top:8px">Mejor aún: en ⚙️ Ajustes → "Calendario automático" tu iPhone se suscribe una vez y se actualiza solo.</p></div>`;
   return h;
 }
 // Préstamo con tabla de cuotas: lo importante arriba (próxima cuota, avance, cuánto falta) y la tabla completa plegada.
@@ -741,6 +743,11 @@ function vAjustes() {
   return `<h2 style="margin-top:4px">Ajustes</h2>
   <div class="card"><div class="t">Tu cuenta</div><div class="d">${Nube.usuario ? esc(Nube.usuario.email) : 'Sin sesión'}</div><p class="sub" id="estadoNube" style="margin-top:8px">${textoEstadoNube()}</p>
   ${Nube.usuario ? `<div class="btns" style="margin-top:10px"><button class="btn" data-a="subirNube">Guardar en la nube ahora</button><button class="btn danger" data-a="cerrarSesion">Cerrar sesión</button></div>` : ''}</div>
+  <div class="card"><div class="t">Calendario automático</div>${a.calToken
+    ? `<p class="d">Tu calendario privado está listo. Suscríbete una sola vez y se actualizará solo con tus cortes, pagos, cuotas y suscripciones.</p>
+       <div class="btns" style="margin-top:10px"><a class="btn pri" style="text-align:center;text-decoration:none" href="${esc(urlCalendario(a.calToken, true))}">Suscribirme (en el iPhone)</a><button class="btn" data-a="copiarCal">Copiar enlace</button></div>
+       <p class="hint" style="margin-top:8px">Es privado: no lo compartas. Si alguien lo tiene, toca <button class="back" data-a="crearCal" style="display:inline;margin:0">crear un enlace nuevo</button> y suscríbete otra vez.</p>`
+    : `<p class="d">Tu iPhone se suscribe una vez y las fechas aparecen solas, sin descargar nada.</p><div style="margin-top:10px"><button class="btn pri" data-a="crearCal">Crear mi calendario</button></div>`}</div>
   <div class="card click" data-a="editTelegram" style="cursor:pointer"><div class="t">Telegram</div><div class="d">${a.telegramChatId ? `✅ Conectado a @EstebanUC_Bot (número ${esc(a.telegramChatId)})` : 'Sin conectar. Toca para conectar tu bot @EstebanUC_Bot.'}</div></div>
   <div class="card click" data-a="editAjustes" style="cursor:pointer"><div class="t">Sueldo, repartos y ahorro</div><div class="d">Sueldo: ${money(num(a.sueldo ?? 100))} semanales · Mano de obra: ${num(a.pctEquiposServicio)}% al fondo de equipos · Productos: ${num(a.pctCrecerProductos)}% de la ganancia para crecer · Ahorro semanal: ${money(num(a.ahorroSemanal))}</div></div>
   <h2>Exportar y alertas</h2>
@@ -1271,6 +1278,8 @@ function formMeta(id, espacio) {
     eliminar: mt && !['fondo-emergencia', 'fondo-equipos'].includes(mt.id) ? () => { if (D().movimientos.some(m => m.metaId === mt.id)) return 'Esta meta tiene ahorros registrados. Elimina primero esos movimientos.'; D().metas = D().metas.filter(x => x.id !== mt.id); return null; } : null
   });
 }
+// Enlace privado del calendario (lo sirve la función del bot en Supabase).
+const urlCalendario = (tok, webcal) => `${webcal ? 'webcal' : 'https'}://mlyzgiqqfwpajsiuaija.supabase.co/functions/v1/telegram?cal=${tok}`;
 function formTelegram() {
   formEntidad({
     titulo: 'Conectar Telegram', vals: { chat: D().ajustes.telegramChatId || '' }, ok: 'Telegram guardado',
@@ -1519,6 +1528,16 @@ const ACC = {
   editInv: v => formInversion(v), nuevaInv: () => formInversion(null),
   editAjustes: () => formAjustes(),
   editTelegram: () => formTelegram(),
+  crearCal: (v, b) => {
+    if (D().ajustes.calToken && !pedirSegundoToque(b, 'El enlace anterior dejará de servir. Toca otra vez')) return;
+    const bytes = new Uint8Array(24); crypto.getRandomValues(bytes);
+    D().ajustes.calToken = [...bytes].map(x => x.toString(16).padStart(2, '0')).join('');
+    Datos.guardar(); render(); aviso('Calendario listo: ahora toca "Suscribirme"');
+  },
+  copiarCal: () => {
+    const url = urlCalendario(D().ajustes.calToken, false);
+    (navigator.clipboard ? navigator.clipboard.writeText(url) : Promise.reject()).then(() => aviso('Enlace copiado')).catch(() => window.prompt('Copia este enlace:', url));
+  },
   excel: () => exportarExcel(),
   calendario: () => exportarCalendario(),
   respaldo: () => { descargar(`respaldo-finanzas-${F.iso(F.hoy())}.json`, JSON.stringify(D(), null, 1), 'application/json'); aviso('Copia descargada'); },
