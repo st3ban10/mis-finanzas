@@ -71,7 +71,23 @@ const Nube = (() => {
 
   // Al abrir la app o volver a ella: trae lo último de la nube, o sube lo que quedó pendiente.
   // Devuelve true si llegaron datos nuevos de la nube.
+  // Lo que le escribiste al bot de Telegram queda en una bandeja: aquí se pasa a tus datos y se vacía.
+  async function recogerTelegram() {
+    if (!usuario) return false;
+    const { data, error } = await sb.from('telegram_pendientes').select('id, mov').eq('user_id', usuario.id).order('id');
+    if (error || !data || !data.length) return false;
+    for (const p of data) if (p.mov && !Datos.e.movimientos.some(m => m.id === p.mov.id)) Datos.e.movimientos.push(p.mov);
+    Datos.guardar(); // se sube a la nube
+    await sb.from('telegram_pendientes').delete().in('id', data.map(p => p.id));
+    return true;
+  }
   async function sincronizar() {
+    const r = await sincronizarDatos();
+    let t = false;
+    try { t = await recogerTelegram(); } catch (e) { /* sin internet: se recoge la próxima vez */ }
+    return r || t;
+  }
+  async function sincronizarDatos() {
     if (!usuario) return false;
     try {
       const s = leerSync(), remoto = await bajar();

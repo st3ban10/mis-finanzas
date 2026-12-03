@@ -741,6 +741,7 @@ function vAjustes() {
   return `<h2 style="margin-top:4px">Ajustes</h2>
   <div class="card"><div class="t">Tu cuenta</div><div class="d">${Nube.usuario ? esc(Nube.usuario.email) : 'Sin sesión'}</div><p class="sub" id="estadoNube" style="margin-top:8px">${textoEstadoNube()}</p>
   ${Nube.usuario ? `<div class="btns" style="margin-top:10px"><button class="btn" data-a="subirNube">Guardar en la nube ahora</button><button class="btn danger" data-a="cerrarSesion">Cerrar sesión</button></div>` : ''}</div>
+  <div class="card click" data-a="editTelegram" style="cursor:pointer"><div class="t">Telegram</div><div class="d">${a.telegramChatId ? `✅ Conectado a @EstebanUC_Bot (número ${esc(a.telegramChatId)})` : 'Sin conectar. Toca para conectar tu bot @EstebanUC_Bot.'}</div></div>
   <div class="card click" data-a="editAjustes" style="cursor:pointer"><div class="t">Sueldo, repartos y ahorro</div><div class="d">Sueldo: ${money(num(a.sueldo ?? 100))} semanales · Mano de obra: ${num(a.pctEquiposServicio)}% al fondo de equipos · Productos: ${num(a.pctCrecerProductos)}% de la ganancia para crecer · Ahorro semanal: ${money(num(a.ahorroSemanal))}</div></div>
   <h2>Exportar y alertas</h2>
   <div class="btns" style="margin-bottom:8px"><button class="btn" data-a="excel">Exportar a Excel</button><button class="btn" data-a="calendario">Agregar al calendario</button></div>
@@ -1270,6 +1271,18 @@ function formMeta(id, espacio) {
     eliminar: mt && !['fondo-emergencia', 'fondo-equipos'].includes(mt.id) ? () => { if (D().movimientos.some(m => m.metaId === mt.id)) return 'Esta meta tiene ahorros registrados. Elimina primero esos movimientos.'; D().metas = D().metas.filter(x => x.id !== mt.id); return null; } : null
   });
 }
+function formTelegram() {
+  formEntidad({
+    titulo: 'Conectar Telegram', vals: { chat: D().ajustes.telegramChatId || '' }, ok: 'Telegram guardado',
+    campos: v => `<p class="sub" style="margin-bottom:10px">1. En Telegram abre <b>@EstebanUC_Bot</b> y escríbele <b>/start</b>.<br>2. Te responderá con un número. Cópialo y pégalo aquí.</p>` + fTxt('chat', 'Número que te dio el bot', v.chat, '123456789') + `<p class="hint">Para desconectar, borra el número y guarda.</p>`,
+    guardar: f => {
+      const chat = String(f.chat || '').trim();
+      if (chat && !/^-?\d{5,15}$/.test(chat)) return 'Ese no parece el número del bot. Copia solo los dígitos.';
+      D().ajustes.telegramChatId = chat;
+      return null;
+    }
+  });
+}
 function formAjustes() {
   formEntidad({
     titulo: 'Sueldo, repartos y ahorro', vals: Object.assign({ sueldo: 100, sueldoCuentaId: 'efectivo' }, D().ajustes),
@@ -1505,6 +1518,7 @@ const ACC = {
   verInv: v => { ui.invSel = v; render(); scrollTo(0, 0); }, volverInv: () => { ui.invSel = null; render(); },
   editInv: v => formInversion(v), nuevaInv: () => formInversion(null),
   editAjustes: () => formAjustes(),
+  editTelegram: () => formTelegram(),
   excel: () => exportarExcel(),
   calendario: () => exportarCalendario(),
   respaldo: () => { descargar(`respaldo-finanzas-${F.iso(F.hoy())}.json`, JSON.stringify(D(), null, 1), 'application/json'); aviso('Copia descargada'); },
