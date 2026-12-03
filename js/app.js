@@ -4,7 +4,14 @@ const F = Fechas;
 const D = () => Datos.e;
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const num = v => { const n = parseFloat(String(v ?? '').replace(',', '.')); return isFinite(n) ? n : 0; };
+// Acepta "12.50", "12,50", "1.234,56" y "1,234.56": el último signo es el decimal y los demás se quitan.
+const num = v => {
+  if (typeof v === 'number') return isFinite(v) ? v : 0;
+  let s = String(v ?? '').trim().replace(/[\s$]/g, '');
+  const ult = Math.max(s.lastIndexOf(','), s.lastIndexOf('.'));
+  if (ult >= 0) s = s.slice(0, ult).replace(/[.,]/g, '') + '.' + s.slice(ult + 1).replace(/[.,]/g, '');
+  const n = parseFloat(s); return isFinite(n) ? n : 0;
+};
 const r2 = n => Math.round(n * 100) / 100;
 const money = n => (n < -0.004 ? '-' : '') + '$' + Math.abs(r2(n)).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const sum = (arr, f) => arr.reduce((s, x) => s + f(x), 0);
@@ -799,7 +806,7 @@ function leerForm() {
   f.querySelectorAll('input[type=checkbox]').forEach(cb => { o[cb.name] = cb.checked; });
   return o;
 }
-const fNum = (k, l, v, ph = '') => `<label class="f">${l}<input name="${k}" type="number" inputmode="decimal" step="0.01" min="0" value="${esc(v ?? '')}" placeholder="${esc(ph)}"></label>`;
+const fNum = (k, l, v, ph = '') => `<label class="f">${l}<input name="${k}" type="text" inputmode="decimal" autocomplete="off" value="${esc(v ?? '')}" placeholder="${esc(ph)}"></label>`;
 const fInt = (k, l, v, min = 0, max = '') => `<label class="f">${l}<input name="${k}" type="number" inputmode="numeric" step="1" min="${min}" ${max ? `max="${max}"` : ''} value="${esc(v ?? '')}"></label>`;
 const fTxt = (k, l, v, ph = '') => `<label class="f">${l}<input name="${k}" value="${esc(v ?? '')}" placeholder="${esc(ph)}" autocomplete="off"></label>`;
 const fFecha = (k, l, v) => `<label class="f">${l}<input name="${k}" type="date" value="${esc(v ?? '')}"></label>`;
@@ -950,7 +957,7 @@ function formMov(kind, pre = {}, editId = null) {
       if (k === 'venta' && !editId) {
         h += fTxt('titulo', 'Título de la venta', v.titulo, 'Servicio, reparación, venta…');
         h += (D().productos.length ? filasUsados(v, '¿Qué usaste o vendiste de tu stock? (opcional)') : `<p class="hint" style="margin-bottom:10px">Aún no tienes productos. Agrégalos en la pestaña Productos para venderlos desde aquí.</p>`);
-        h += `<label class="f">Mano de obra cobrada (opcional)<input name="manoObra" type="number" inputmode="decimal" step="0.01" min="0" value="${esc(v.manoObra ?? '')}" placeholder="0.00"></label>`;
+        h += `<label class="f">Mano de obra cobrada (opcional)<input name="manoObra" type="text" inputmode="decimal" autocomplete="off" value="${esc(v.manoObra ?? '')}" placeholder="0.00"></label>`;
         h += calc + campoCaja(v, 'Entra a') + fecha;
       }
       if (k === 'venta' && editId) h += (D().productos.length ? fSel('productoId', 'Producto', D().productos.map(p => [p.id, `${p.nombre} (${stock(p)} en stock)`]), v.productoId, true) + `<div class="two">${fInt('cantidad', 'Cantidad', v.cantidad, 1)}${fNum('precio', 'Precio unitario', v.precio)}</div>` + calc + fSel('cuentaId', 'Entra a', optsCuentas(negNoCred), v.cuentaId) + `<div class="two">${fecha}${nota}</div>` : `<div class="empty">Primero agrega tus productos en la pestaña Productos.</div>`);
