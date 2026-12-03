@@ -708,7 +708,7 @@ function vILista() {
   if (ui.invSel) return vIDetalle();
   const invs = D().inversiones, tot = invs.map(resumenInversion);
   const ti = sum(tot, x => x.invertido), tr = sum(tot, x => x.recuperado);
-  let h = `<div class="hero"><div class="sub">Total gastado en inversiones</div><div class="big">${money(ti)}</div><div class="hint">Todo lo que has puesto: abono, fertilizante, semillas, mano de obra, etc.</div></div>`;
+  let h = `<div class="hero"><div class="sub">Total gastado en inversiones</div><div class="big">${money(ti)}</div><div class="hint">Todo lo que has puesto en tus inversiones.</div></div>`;
   h += `<div class="grid2"><div class="stat ok"><div class="l">Recuperado</div><div class="v">${money(tr)}</div></div><div class="stat ${tr - ti >= 0 ? 'ok' : 'warn'}"><div class="l">Resultado</div><div class="v">${money(tr - ti)}</div></div></div>`;
   h += `<h2>Mis inversiones <button class="btn sm" data-a="nuevaInv">+ Nueva</button></h2>`;
   h += invs.map((inv, k) => `<div class="row click" data-a="verInv" data-v="${esc(inv.id)}"><div><div class="t">${esc(inv.nombre)}</div><div class="d">Gastado ${money(tot[k].invertido)} · recuperado ${money(tot[k].recuperado)}${inv.fechaRetorno ? ' · retorno ' + F.corta(F.parse(inv.fechaRetorno)) : ''}</div></div><div class="r"><b class="${tot[k].resultado >= 0 ? 'pos' : 'neg'}">${money(tot[k].resultado)}</b>${tot[k].invertido > 0 && tot[k].recuperado > 0 ? `<div class="d">${Math.round(tot[k].resultado / tot[k].invertido * 100)}%</div>` : ''}</div></div>`).join('') || `<div class="empty">Crea tu primera inversión.</div>`;
