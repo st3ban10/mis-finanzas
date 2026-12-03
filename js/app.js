@@ -537,6 +537,46 @@ function tarjetaPrestamoTabla(p, i) {
     ${i.rest ? `<div style="margin-top:10px"><button class="btn sm pri" data-a="pagar" data-v="p:${id}">Registrar pago de cuota</button></div>` : ''}
   </div>`;
 }
+// Lee el PDF de la tabla de amortización EN ESTE DISPOSITIVO (el archivo no se sube a ningún lado)
+// y arma la tabla de cuotas. Funciona con PDFs que tienen texto (no con fotos escaneadas).
+async function leerPdfPrestamo(file) {
+  if (!window.pdfjsLib) {
+    await cargarScript('https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js');
+    window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js';
+  }
+  const pdf = await window.pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise;
+  let texto = '';
+  for (let i = 1; i <= pdf.numPages; i++) {
+    const pag = await (await pdf.getPage(i)).getTextContent();
+    texto += ' ' + pag.items.map(x => x.str).join(' ');
+  }
+  texto = texto.replace(/\s+/g, ' ');
+  const n = s => parseFloat(String(s).replace(/,/g, ''));
+  // Fila: número, fecha (dd-mm-aaaa o dd/mm/aaaa), saldo, capital, interés, seguro, otros, abono, cuota
+  const num2 = '(-?[\\d,]+\\.\\d{2})';
+  const fila = new RegExp(`(?:^|\\s)(\\d{1,3})\\s+(\\d{2})[-/](\\d{2})[-/](\\d{4})\\s+${num2}\\s+${num2}\\s+${num2}\\s+${num2}\\s+${num2}\\s+${num2}\\s+${num2}`, 'g');
+  const cuotas = []; let m;
+  while ((m = fila.exec(texto))) {
+    const [, div, dd, mm, aa, , capital, interes, seguro, otros, , cuota] = m;
+    cuotas.push({ n: +div, fecha: `${aa}-${mm}-${dd}`, capital: n(capital), interes: n(interes), seguro: r2(n(seguro) + n(otros)), cuota: n(cuota) });
+  }
+  if (!cuotas.length) throw new Error('No encontré la tabla de cuotas en ese PDF. Asegúrate de que sea el PDF original del banco (no una foto).');
+  const monto = (texto.match(/Monto\s*\$?\s*([\d,]+\.\d{2})/i) || [])[1];
+  const banco = BANCOS_EC.find(b => sinTildes(texto).includes(sinTildes(b.replace(/^Banco\s+/, '')))) || (/banecuador/i.test(texto) ? 'BanEcuador' : '');
+  return { tipo: 'tabla-prestamo', nombre: 'Préstamo', institucion: banco, monto: monto ? n(monto) : r2(sum(cuotas, c => c.capital)), cuotas };
+}
+let tablaPendiente = null;
+function confirmarTablaPrestamo(d) {
+  tablaPendiente = d;
+  const c = d.cuotas, total = sum(c, x => num(x.cuota)), cap = sum(c, x => num(x.capital));
+  abrir({
+    html: () => cabecera('Tabla de cuotas encontrada') + `<div class="card">
+      ${[['Banco', d.institucion || '—'], ['Monto del préstamo', money(num(d.monto))], ['Cuotas', c.length], ['Primera cuota', `${F.corta(F.parse(c[0].fecha))} ${c[0].fecha.slice(0, 4)} · ${money(num(c[0].cuota))}`], ['Última cuota', `${F.corta(F.parse(c[c.length - 1].fecha))} ${c[c.length - 1].fecha.slice(0, 4)} · ${money(num(c[c.length - 1].cuota))}`], ['Total a pagar', money(total)]].map(([k, v]) => `<div style="display:flex;justify-content:space-between;padding:4px 0"><span class="sub">${k}</span><b>${esc(v)}</b></div>`).join('')}
+      ${Math.abs(cap - num(d.monto)) > 1 ? `<p class="hint" style="color:var(--warn)">Ojo: el capital de las cuotas (${money(cap)}) no coincide con el monto. Revisa que el PDF sea el correcto.</p>` : ''}
+    </div><p class="hint" style="margin-bottom:12px">El PDF se leyó en este dispositivo y no se subió a ningún lado. Solo se guardan las fechas y montos de las cuotas en tu cuenta.</p>
+    <div class="btns"><button type="button" class="btn pri" data-a="guardarTablaPrestamo">Guardar préstamo</button><button type="button" class="btn" data-a="cerrar">Cancelar</button></div>`
+  });
+}
 function importarTablaPrestamo(d) {
   if (!d || d.tipo !== 'tabla-prestamo' || !Array.isArray(d.cuotas) || !d.cuotas.length) throw new Error('formato');
   const cuotas = d.cuotas.map((c, k) => ({ n: c.n || k + 1, fecha: String(c.fecha), capital: r2(num(c.capital)), interes: r2(num(c.interes)), seguro: r2(num(c.seguro)), cuota: r2(num(c.cuota)) }));
@@ -551,7 +591,7 @@ function importarTablaPrestamo(d) {
 function vDeudas() {
   const r = resumenPersonal();
   let h = `<div class="hero"><div class="sub">Deuda total</div><div class="big">${money(r.deudaTotal)}</div><div class="hint">Tarjetas ${money(r.deudaT)} · Préstamos ${money(r.deudaP)} · Sin fecha ${money(r.deudaI)}</div></div>`;
-  h += `<h2>Préstamos <span style="display:flex;gap:6px"><button class="btn sm" data-a="importarPrestamo">Importar tabla</button><button class="btn sm" data-a="nuevoPrestamo">+ Agregar</button></span></h2><input type="file" id="archivoPrestamo" accept="application/json,.json" hidden>`;
+  h += `<h2>Préstamos <span style="display:flex;gap:6px"><button class="btn sm" data-a="importarPrestamo">Subir PDF de la tabla</button><button class="btn sm" data-a="nuevoPrestamo">+ Agregar</button></span></h2><input type="file" id="archivoPrestamo" accept="application/pdf,.pdf,application/json,.json" hidden>`;
   h += D().prestamos.length ? D().prestamos.map(p => {
     const i = prestamoInfo(p), pct = i.total > 0 ? i.pagadas / i.total * 100 : 0;
     if (i.tabla) return tarjetaPrestamoTabla(p, i);
@@ -1402,6 +1442,11 @@ const ACC = {
   verMov: v => verMov(v),
   verVenta: v => verVenta(v),
   importarPrestamo: () => $('#archivoPrestamo').click(),
+  guardarTablaPrestamo: () => {
+    if (!tablaPendiente) return;
+    try { const p = importarTablaPrestamo(tablaPendiente); tablaPendiente = null; cerrar(); render(); aviso(`Préstamo guardado: ${p.tabla.length} cuotas`); }
+    catch (e) { $('#err') ? $('#err').textContent = 'No se pudo guardar.' : aviso('No se pudo guardar.'); }
+  },
   cambiarLogin: () => { modoLogin = modoLogin === 'crear' ? 'entrar' : 'crear'; vistaLogin(); },
   subirNube: () => Nube.subirAhora(),
   cerrarSesion: async (v, b) => {
@@ -1465,9 +1510,11 @@ document.addEventListener('submit', e => {
 document.addEventListener('change', e => {
   if (e.target.id === 'archivoPrestamo') {
     const file = e.target.files[0]; if (!file) return;
-    file.text().then(t => { const p = importarTablaPrestamo(JSON.parse(t)); render(); aviso(`Tabla cargada: ${p.tabla.length} cuotas`); })
-      .catch(() => aviso('Ese archivo no es una tabla de préstamo válida'));
     e.target.value = '';
+    aviso('Leyendo el archivo…');
+    const leer = /\.pdf$/i.test(file.name) || file.type === 'application/pdf' ? leerPdfPrestamo(file) : file.text().then(t => JSON.parse(t));
+    leer.then(d => { if (!d || !Array.isArray(d.cuotas)) throw new Error('formato'); confirmarTablaPrestamo(d); })
+      .catch(err => aviso(err && err.message && err.message.startsWith('No encontré') ? err.message : 'No pude leer ese archivo. Usa el PDF original de la tabla de amortización.'));
     return;
   }
   if (e.target.id === 'archivo') {
