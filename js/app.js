@@ -266,15 +266,16 @@ function urgencia(e) {
 }
 const cuando = d => d === 0 ? 'hoy' : d === 1 ? 'mañana' : `en ${d} días`;
 
+// Tarjetas ordenadas de mejor a peor para comprar hoy: más días hasta pagar primero; si empatan, la de más cupo libre.
+// Las que no tienen cupo libre van al final.
+function rankingTarjetas() {
+  return tarjetasCredito().filter(c => c.corteDia).map(c => {
+    const libre = num(c.cupo) > 0 ? num(c.cupo) - deudaTarjeta(c.id) : Infinity;
+    return { c, i: F.infoTarjeta(c), libre, sinCupo: libre <= 0 };
+  }).sort((a, b) => a.sinCupo - b.sinCupo || b.i.diasCompra - a.i.diasCompra || b.libre - a.libre);
+}
 function mejorTarjeta() {
-  let best = null;
-  for (const c of tarjetasCredito()) {
-    if (!c.corteDia) continue;
-    if (num(c.cupo) > 0 && num(c.cupo) - deudaTarjeta(c.id) <= 0) continue;
-    const i = F.infoTarjeta(c);
-    if (!best || i.diasCompra > best.i.diasCompra) best = { c, i };
-  }
-  return best;
+  const r = rankingTarjetas(); return r.length && !r[0].sinCupo ? r[0] : null;
 }
 
 function resumenNegocio() {
@@ -437,7 +438,11 @@ function vPInicio() {
   if (metaSem > 0 && r.ahorroSemana < metaSem) h += `<div class="tip ok">Págate primero: aparta ${money(metaSem - r.ahorroSemana)} para tu ahorro de esta semana. <div style="margin-top:8px"><button class="btn sm" data-a="nuevo" data-v="ahorro">Guardar en mi ahorro</button></div></div>`;
   else if (r.ahorroSemana > 0) h += `<div class="tip ok">Muy bien: esta semana ahorraste ${money(r.ahorroSemana)}${metaSem > 0 && r.ahorroSemana > metaSem ? `, ${money(r.ahorroSemana - metaSem)} más de tu meta semanal` : ''}.</div>`;
   const mt = tarjetasCredito().filter(c => c.corteDia).length >= 2 ? mejorTarjeta() : null;
-  if (mt) h += `<div class="tip"><b>Mejor tarjeta para usar hoy: ${esc(mt.c.nombre)}</b><br>Lo que compres hoy se paga hasta el ${F.corta(mt.i.pagoCompraHoy)} (${mt.i.diasCompra} días).</div>`;
+  if (mt) {
+    const resto = rankingTarjetas().filter(x => x !== mt && x.c.id !== mt.c.id);
+    const filas = resto.map((x, k) => `<div style="display:flex;justify-content:space-between;gap:8px;padding:5px 0;border-top:1px solid rgba(0,0,0,.06)"><span>${k + 2}. ${esc(x.c.nombre)}</span><span style="text-align:right;white-space:nowrap">${x.sinCupo ? 'sin cupo libre' : `${F.corta(x.i.pagoCompraHoy)} · ${x.i.diasCompra} días`}</span></div>`).join('');
+    h += `<div class="tip"><b>Mejor tarjeta para usar hoy: ${esc(mt.c.nombre)}</b><br>Lo que compres hoy se paga hasta el ${F.corta(mt.i.pagoCompraHoy)} (${mt.i.diasCompra} días).${resto.length ? `<details class="info" style="margin:8px 0 0;color:inherit"><summary style="text-decoration:underline">Ver el orden de las demás (${resto.length})</summary><div style="margin-top:6px">${filas}</div></details>` : ''}</div>`;
+  }
   for (const c of tarjetasCredito()) if (c.consolidada && deudaTarjeta(c.id) > 0) h += `<div class="tip warn">${esc(c.nombre)} se pagó con tu préstamo y volvió a tener saldo (${money(deudaTarjeta(c.id))}). Cuidado con volver a acumular deuda.</div>`;
   const ev = vencimientos(15);
   h += `<h2>Próximos 15 días</h2>` + (ev.length ? ev.map(rowEvento).join('') : `<div class="empty">Nada por pagar en los próximos 15 días.</div>`);
