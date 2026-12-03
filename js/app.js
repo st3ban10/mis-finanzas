@@ -616,7 +616,7 @@ function vDeudas() {
     return `<div class="card click" data-a="editPrestamo" data-v="${esc(p.id)}" style="cursor:pointer"><div style="display:flex;justify-content:space-between"><span class="t" style="display:flex;align-items:center">${bancoBadge(p)}${esc(p.nombre)}${p.institucion ? ' · ' + esc(p.institucion) : ''}</span><b>${money(num(p.cuota))}/mes</b></div><div class="bar"><i class="ok" style="width:${pct}%"></i></div><div class="hint">Cuota ${i.pagadas} de ${i.total} · faltan ${i.rest} (${money(i.deuda)})${i.proximo ? ' · próxima: ' + F.corta(i.proximo) : ''}</div><div style="margin-top:8px"><button class="btn sm" data-a="pagar" data-v="p:${esc(p.id)}">Registrar pago de cuota</button></div></div>`;
   }).join('') : `<div class="empty">Agrega tu préstamo. Puedes cargarlo desde la tabla de amortización.</div>`;
   h += `<h2>Deudas sin fecha <button class="btn sm" data-a="nuevaDeuda">+ Agregar</button></h2>`;
-  h += D().deudas.length ? D().deudas.map(d => `<div class="card"><div class="click" data-a="editDeuda" data-v="${esc(d.id)}" style="cursor:pointer;display:flex;justify-content:space-between;gap:10px"><div><div class="t">${esc(d.nombre)}</div><div class="d">${d.nota ? esc(d.nota) + ' · ' : ''}de ${money(num(d.monto))}</div></div><div class="r"><b>${money(deudaPendiente(d))}</b><div class="d">pendiente</div></div></div>${deudaPendiente(d) > 0 ? `<div style="margin-top:8px"><button class="btn sm" data-a="pagar" data-v="d:${esc(d.id)}">Registrar un pago</button></div>` : ''}</div>`).join('') : `<div class="empty">Por ejemplo, dinero que te prestaron tus padres. No genera alertas.</div>`;
+  h += D().deudas.length ? D().deudas.map(d => `<div class="card"><div class="click" data-a="editDeuda" data-v="${esc(d.id)}" style="cursor:pointer;display:flex;justify-content:space-between;gap:10px"><div><div class="t">${esc(d.nombre)}</div><div class="d">${d.nota ? esc(d.nota) + ' · ' : ''}de ${money(num(d.monto))}</div></div><div class="r"><b>${money(deudaPendiente(d))}</b><div class="d">pendiente</div></div></div>${deudaPendiente(d) > 0 ? `<div style="margin-top:8px"><button class="btn sm" data-a="pagar" data-v="d:${esc(d.id)}">Registrar un pago</button></div>` : ''}</div>`).join('') : `<div class="empty">Por ejemplo, dinero que te prestó un familiar o un amigo. No genera alertas.</div>`;
   h += `<h2>Tarjetas</h2>` + (tarjetasCredito().filter(c => deudaTarjeta(c.id) > 0).map(c => `<div class="row click" data-a="pagar" data-v="c:${esc(c.id)}"><div><div class="t" style="display:flex;align-items:center">${bancoBadge(c)}${esc(c.nombre)}</div><div class="d">A pagar este mes ${money(pagoDelMes(c))} · toca para registrar un pago</div></div><div class="r"><b>${money(deudaTarjeta(c.id))}</b><div class="d">deuda total</div></div></div>`).join('') || `<div class="empty">No tienes deuda en tarjetas.</div>`);
   return h;
 }
@@ -648,7 +648,7 @@ function vNResumen() {
 }
 function vNProductos() {
   let h = `<h2 style="margin-top:4px">Productos <button class="btn sm" data-a="nuevoProducto">+ Agregar</button></h2>`;
-  if (!D().productos.length) return h + `<div class="empty">Agrega tus lubricantes y repuestos con su costo, precio de venta y cuántos tienes.</div>`;
+  if (!D().productos.length) return h + `<div class="empty">Agrega tus productos con su costo, precio de venta y cuántos tienes.</div>`;
   const valor = sum(D().productos, p => stock(p) * num(p.costo));
   h += `<div class="grid2"><div class="stat"><div class="l">Productos</div><div class="v">${D().productos.length}</div></div><div class="stat"><div class="l">Valor del inventario</div><div class="v">${money(valor)}</div></div></div>`;
   h += D().productos.slice().sort((a, b) => a.nombre.localeCompare(b.nombre)).map(p => {
@@ -725,7 +725,7 @@ function vIDetalle() {
   if (rent !== null && r.recuperado > 0) lineas.push(`<div style="display:flex;justify-content:space-between;padding:3px 0"><span>Rentabilidad hasta hoy</span><b class="${rent >= 0 ? 'pos' : 'neg'}">${rent}%</b></div><p class="hint">Por cada $1 que pusiste, ${rent >= 0 ? 'ganaste' : 'perdiste'} ${money(Math.abs(rent) / 100)}.</p>`);
   if (inv.fechaRetorno) { const fr = F.parse(inv.fechaRetorno), dd = F.diff(F.hoy(), fr); lineas.push(`<div style="display:flex;justify-content:space-between;padding:3px 0"><span>Fecha estimada de retorno</span><b>${F.corta(fr)} ${fr.getFullYear()}</b></div><p class="hint">${dd > 0 ? `Faltan ${dd} días.` : dd === 0 ? 'Es hoy.' : `Pasó hace ${-dd} días.`}</p>`); }
   if (num(inv.esperado) > 0 && r.invertido > 0) { const re = Math.round((num(inv.esperado) - r.invertido) / r.invertido * 100); lineas.push(`<div style="display:flex;justify-content:space-between;padding:3px 0"><span>Esperas recuperar</span><b>${money(num(inv.esperado))}</b></div><p class="hint">Si se cumple, la rentabilidad sería de ${re}% sobre lo gastado hasta hoy.</p>`); }
-  h += lineas.length ? `<div class="card">${lineas.join('')}</div>` : `<p class="hint" style="margin-bottom:10px">Toca "Editar" para poner la fecha estimada de cosecha o de retorno y cuánto esperas recuperar.</p>`;
+  h += lineas.length ? `<div class="card">${lineas.join('')}</div>` : `<p class="hint" style="margin-bottom:10px">Toca "Editar" para poner la fecha estimada de retorno y cuánto esperas recuperar.</p>`;
   h += `<div class="btns" style="margin-bottom:10px"><button class="btn pri" data-a="nuevo" data-v="gasto_inversion">Registrar gasto</button><button class="btn" data-a="nuevo" data-v="ingreso_inversion">Registrar venta</button><button class="btn" data-a="editInv" data-v="${esc(inv.id)}">Editar</button></div>`;
   const cats = {};
   if (num(inv.invertidoAntes)) cats['Antes de usar la app'] = num(inv.invertidoAntes);
@@ -748,7 +748,7 @@ function vAjustes() {
        <div class="btns" style="margin-top:10px"><a class="btn pri" style="text-align:center;text-decoration:none" href="${esc(urlCalendario(a.calToken, true))}">Suscribirme (en el iPhone)</a><button class="btn" data-a="copiarCal">Copiar enlace</button></div>
        <p class="hint" style="margin-top:8px">Es privado: no lo compartas. Si alguien lo tiene, toca <button class="back" data-a="crearCal" style="display:inline;margin:0">crear un enlace nuevo</button> y suscríbete otra vez.</p>`
     : `<p class="d">Tu iPhone se suscribe una vez y las fechas aparecen solas, sin descargar nada.</p><div style="margin-top:10px"><button class="btn pri" data-a="crearCal">Crear mi calendario</button></div>`}</div>
-  <div class="card click" data-a="editTelegram" style="cursor:pointer"><div class="t">Telegram</div><div class="d">${a.telegramChatId ? `✅ Conectado a @EstebanUC_Bot (número ${esc(a.telegramChatId)})` : 'Sin conectar. Toca para conectar tu bot @EstebanUC_Bot.'}</div></div>
+  <div class="card click" data-a="editTelegram" style="cursor:pointer"><div class="t">Telegram</div><div class="d">${a.telegramChatId ? `✅ Conectado a tu bot de Telegram (número ${esc(a.telegramChatId)})` : 'Sin conectar. Toca para conectar tu bot de Telegram.'}</div></div>
   <div class="card click" data-a="editAjustes" style="cursor:pointer"><div class="t">Sueldo, repartos y ahorro</div><div class="d">Sueldo: ${money(num(a.sueldo ?? 100))} semanales · Mano de obra: ${num(a.pctEquiposServicio)}% al fondo de equipos · Productos: ${num(a.pctCrecerProductos)}% de la ganancia para crecer · Ahorro semanal: ${money(num(a.ahorroSemanal))}</div></div>
   <h2>Exportar y alertas</h2>
   <div class="btns" style="margin-bottom:8px"><button class="btn" data-a="excel">Exportar a Excel</button><button class="btn" data-a="calendario">Agregar al calendario</button></div>
@@ -916,7 +916,7 @@ function formMov(kind, pre = {}, editId = null) {
       }
       if (k === 'deuda') {
         const ops = opcionesPago();
-        h += ops.length ? fSel('destino', '¿Qué deuda pagaste?', ops, v.destino, true) + fNum('monto', 'Monto pagado', v.monto, '0.00') + fSel('cuentaId', '¿De dónde salió el dinero?', optsCuentas(persNoCred), v.cuentaId) + `<p class="hint" style="margin:-4px 0 10px">Baja lo que debes y sale de tu dinero disponible. No se suma a tus gastos, porque lo que compraste ya lo anotaste.</p><div class="two">${fecha}${nota}</div>` : `<div class="empty">Todavía no tienes deudas registradas. Agrega tus tarjetas en Cuentas, y tu préstamo o lo que les debes a tus padres en Deudas.</div>`;
+        h += ops.length ? fSel('destino', '¿Qué deuda pagaste?', ops, v.destino, true) + fNum('monto', 'Monto pagado', v.monto, '0.00') + fSel('cuentaId', '¿De dónde salió el dinero?', optsCuentas(persNoCred), v.cuentaId) + `<p class="hint" style="margin:-4px 0 10px">Baja lo que debes y sale de tu dinero disponible. No se suma a tus gastos, porque lo que compraste ya lo anotaste.</p><div class="two">${fecha}${nota}</div>` : `<div class="empty">Todavía no tienes deudas registradas. Agrega tus tarjetas en Cuentas, y tus préstamos o deudas personales en Deudas.</div>`;
       }
       if (k === 'mover') {
         const destinos = persNoCred.filter(c => c.id !== v.cuentaId);
@@ -931,18 +931,18 @@ function formMov(kind, pre = {}, editId = null) {
     }
     if (esp === 'negocio') {
       if (k === 'venta' && !editId) {
-        h += fTxt('titulo', 'Título de la venta', v.titulo, 'Cambio de aceite, diagnóstico ECU…');
+        h += fTxt('titulo', 'Título de la venta', v.titulo, 'Servicio, reparación, venta…');
         h += (D().productos.length ? filasUsados(v, '¿Qué usaste o vendiste de tu stock? (opcional)') : `<p class="hint" style="margin-bottom:10px">Aún no tienes productos. Agrégalos en la pestaña Productos para venderlos desde aquí.</p>`);
         h += `<label class="f">Mano de obra cobrada (opcional)<input name="manoObra" type="number" inputmode="decimal" step="0.01" min="0" value="${esc(v.manoObra ?? '')}" placeholder="0.00"></label>`;
         h += calc + campoCaja(v, 'Entra a') + fecha;
       }
       if (k === 'venta' && editId) h += (D().productos.length ? fSel('productoId', 'Producto', D().productos.map(p => [p.id, `${p.nombre} (${stock(p)} en stock)`]), v.productoId, true) + `<div class="two">${fInt('cantidad', 'Cantidad', v.cantidad, 1)}${fNum('precio', 'Precio unitario', v.precio)}</div>` + calc + fSel('cuentaId', 'Entra a', optsCuentas(negNoCred), v.cuentaId) + `<div class="two">${fecha}${nota}</div>` : `<div class="empty">Primero agrega tus productos en la pestaña Productos.</div>`);
-      if (k === 'servicio') h += fNum('monto', 'Mano de obra cobrada', v.monto, '0.00') + (num(v.materiales) ? fNum('materiales', 'Materiales', v.materiales, '0.00') : '') + fTxt('nota', '¿Qué trabajo realizaste?', v.nota, 'Diagnóstico ECU, programación…') + campoCaja(v, 'Entra a') + fecha;
+      if (k === 'servicio') h += fNum('monto', 'Mano de obra cobrada', v.monto, '0.00') + (num(v.materiales) ? fNum('materiales', 'Materiales', v.materiales, '0.00') : '') + fTxt('nota', '¿Qué trabajo realizaste?', v.nota, 'Descripción del trabajo') + campoCaja(v, 'Entra a') + fecha;
       if (k === 'compra' && !editId) {
         const tc = v.tipoCompra || 'mercaderia';
         h += fSel('tipoCompra', '¿Qué compraste?', [['mercaderia', 'Mercadería para vender (stock)'], ['herramientas', 'Herramientas o equipos'], ['otro', 'Otro gasto del negocio']], tc, true);
         if (tc === 'mercaderia') h += (D().productos.length ? filasUsados(v, 'Productos que compraste') : '') + `<p class="hint" style="margin:-2px 0 10px">¿Un producto que aún no está en tu lista? <button type="button" class="btn sm" data-a="nuevoProducto">+ Producto nuevo</button></p>` + calc + campoCaja(v, 'Pagado con') + fecha;
-        else h += fNum('monto', 'Monto', v.monto, '0.00') + fTxt('nota', '¿Qué compraste?', v.nota, tc === 'herramientas' ? 'Escáner, multímetro…' : '') + fSel('cuentaId', 'Pagado con', optsCuentas([...cuentasDe('negocio'), ...cuentasDe('personal').filter(c => c.tipo === 'credito')]), v.cuentaId, true) + campoDiferido(v) + fecha;
+        else h += fNum('monto', 'Monto', v.monto, '0.00') + fTxt('nota', '¿Qué compraste?', v.nota, tc === 'herramientas' ? 'Herramienta o equipo' : '') + fSel('cuentaId', 'Pagado con', optsCuentas([...cuentasDe('negocio'), ...cuentasDe('personal').filter(c => c.tipo === 'credito')]), v.cuentaId, true) + campoDiferido(v) + fecha;
       }
       if (k === 'compra' && editId) h +=`<p class="hint" style="margin:-4px 0 10px">Lo que compras para reponer sale del dinero del negocio y sube tu stock. ¿Es un producto que no tienes en la lista? <button type="button" class="btn sm" data-a="nuevoProducto">+ Producto nuevo</button></p>` + (D().productos.length ? fSel('productoId', 'Producto', D().productos.map(p => [p.id, p.nombre]), v.productoId, true) + `<div class="two">${fInt('cantidad', 'Cantidad', v.cantidad, 1)}${fNum('costoUnit', 'Costo unitario', v.costoUnit)}</div>` + calc + fSel('cuentaId', 'Pagado con', optsCuentas(negNoCred), v.cuentaId) + `<div class="two">${fecha}${nota}</div>` : `<div class="empty">Primero agrega tus productos en la pestaña Productos.</div>`);
       if (k === 'gasto') h += fNum('monto', 'Monto', v.monto, '0.00') + fSel('categoria', 'Categoría', D().categorias.gastoNegocio.map(c => [c, c]), v.categoria) + fSel('cuentaId', 'Pagado con', optsCuentas([...cuentasDe('negocio'), ...cuentasDe('personal').filter(c => c.tipo === 'credito')]), v.cuentaId, true) + campoDiferido(v) + `<div class="two">${fecha}${nota}</div>`;
@@ -958,7 +958,7 @@ function formMov(kind, pre = {}, editId = null) {
       const invs = D().inversiones.map(i => [i.id, i.nombre]);
       if (!invs.length) h += `<div class="empty">Primero crea una inversión.</div>`;
       else if (k === 'gasto_inversion') h += fSel('inversionId', 'Inversión', invs, v.inversionId) + fNum('monto', 'Monto', v.monto, '0.00') + fSel('categoria', 'En qué', D().categorias.inversion.map(c => [c, c]), v.categoria) + fSel('cuentaId', 'Pagado con (sale de tu dinero personal)', optsCuentas(cuentasDe('personal')), v.cuentaId) + `<div class="two">${fecha}${nota}</div>`;
-      else h += fSel('inversionId', 'Inversión', invs, v.inversionId) + fNum('monto', 'Monto recibido', v.monto, '0.00') + fSel('cuentaId', 'Entra a', optsCuentas(persNoCred), v.cuentaId) + `<div class="two">${fecha}${fTxt('nota', 'Nota (opcional)', v.nota, 'Venta de cosecha')}</div>`;
+      else h += fSel('inversionId', 'Inversión', invs, v.inversionId) + fNum('monto', 'Monto recibido', v.monto, '0.00') + fSel('cuentaId', 'Entra a', optsCuentas(persNoCred), v.cuentaId) + `<div class="two">${fecha}${fTxt('nota', 'Nota (opcional)', v.nota, 'Venta o ingreso')}</div>`;
     }
     return h + pie(false);
   };
@@ -971,7 +971,7 @@ function formMov(kind, pre = {}, editId = null) {
     // y la mano de obra se guarda aparte (20% fondo de equipos, 80% para ti). Todo entra a la caja.
     if (k === 'venta' && !editId) {
       const us = leerUsados(f), mano = r2(num(f.manoObra)), titulo = (f.titulo || '').trim();
-      if (!titulo) return 'Ponle un título a la venta, por ejemplo "Cambio de aceite".';
+      if (!titulo) return 'Ponle un título a la venta, por ejemplo "Servicio de mantenimiento".';
       if (!us.length && mano <= 0) return 'Elige lo que vendiste o pon la mano de obra.';
       mov.nota = titulo; mov.titulo = titulo;
       const req = {}; us.forEach(u => { req[u.p.id] = (req[u.p.id] || 0) + u.q; });
@@ -1119,7 +1119,7 @@ function formCuenta(id, tipoInicial) {
       const grupo = ['credito', 'debito'].includes(base) ? ['credito', 'debito'] : base === 'billetera' ? ['billetera'] : ['ahorros', 'flexible', 'corriente', 'efectivo'];
       if (!grupo.includes(v.tipo)) v.tipo = grupo[0];
       if (v.tipo === 'billetera') return `<input type="hidden" name="tipo" value="billetera"><input type="hidden" name="espacio" value="${esc(v.espacio || 'personal')}">` + fTxt('nombre', 'Nombre', v.nombre, 'Ugly Cash');
-      let h = fSel('tipo', 'Tipo', grupo.map(t => [t, TIPO_CUENTA[t]]), v.tipo, true) + fTxt('nombre', 'Nombre', v.nombre, v.tipo === 'credito' ? 'Visa Oro' : v.tipo === 'debito' ? 'Débito Pichincha' : v.tipo === 'efectivo' ? 'Efectivo' : 'Ahorros') + (v.tipo === 'efectivo' ? '' : campoBanco(v));
+      let h = fSel('tipo', 'Tipo', grupo.map(t => [t, TIPO_CUENTA[t]]), v.tipo, true) + fTxt('nombre', 'Nombre', v.nombre, v.tipo === 'credito' ? 'Visa' : v.tipo === 'debito' ? 'Débito' : v.tipo === 'efectivo' ? 'Efectivo' : 'Ahorros') + (v.tipo === 'efectivo' ? '' : campoBanco(v));
       h += fSel('espacio', 'Pertenece a', [['personal', 'Personal'], ['negocio', 'Mi negocio']], v.espacio);
       if (v.tipo === 'debito') {
         const cuentasBanco = D().cuentas.filter(x => ['ahorros', 'flexible', 'corriente'].includes(x.tipo));
@@ -1133,7 +1133,7 @@ function formCuenta(id, tipoInicial) {
         h += fInt('corteDia', 'Día de corte (1 a 31)', v.corteDia, 1, 31);
         h += fSel('pagoTipo', 'La fecha máxima de pago es…', [['fijo', 'Un día fijo del mes'], ['dias', 'Unos días después del corte']], v.pagoTipo, true);
         h += v.pagoTipo === 'dias' ? fInt('pagoDias', 'Días después del corte', v.pagoDias || 15, 1, 60) : fInt('pagoDia', 'Día de pago máximo (1 a 31)', v.pagoDia, 1, 31);
-        h += fChk('consolidada', 'Esta tarjeta se pagó con el préstamo de consolidación', v.consolidada);
+        h += fChk('consolidada', 'Esta tarjeta ya la pagué con un préstamo', v.consolidada);
         if (c) h += `<p class="hint" style="margin:6px 0 8px">¿La app calculó mal la fecha de este mes? Corrígela aquí. Solo aplica a este ciclo.</p><div class="two">${fFecha('manualCorte', 'Corte real', v.manualCorte)}${fFecha('manualPago', 'Pago máximo real', v.manualPago)}</div>`;
       } else if (v.tipo === 'billetera') {
         h += `<p class="hint" style="margin:0 0 10px">Se usa solo para anotar con qué pagaste (por ejemplo, streaming con Ugly Cash). No lleva saldo ni recargas.</p>`;
@@ -1171,7 +1171,7 @@ function formSuscripcion(id) {
   const medios = cuentasDe('personal');
   formEntidad({
     titulo: s ? 'Editar suscripción' : 'Nueva suscripción', vals: s || { cuentaId: medios.find(c => c.tipo === 'billetera')?.id },
-    campos: v => fTxt('nombre', 'Nombre', v.nombre, 'Netflix, ChatGPT…') + `<div class="two">${fNum('monto', 'Cuánto cuesta al mes', v.monto)}${fInt('dia', 'Día de cobro', v.dia, 1, 31)}</div>` + fSel('cuentaId', 'Se paga con', optsCuentas(medios, false), v.cuentaId),
+    campos: v => fTxt('nombre', 'Nombre', v.nombre, 'Streaming, música…') + `<div class="two">${fNum('monto', 'Cuánto cuesta al mes', v.monto)}${fInt('dia', 'Día de cobro', v.dia, 1, 31)}</div>` + fSel('cuentaId', 'Se paga con', optsCuentas(medios, false), v.cuentaId),
     guardar: f => {
       if (!f.nombre?.trim()) return 'Ponle un nombre.';
       if (num(f.monto) <= 0) return 'Ingresa cuánto cuesta.';
@@ -1188,7 +1188,7 @@ function formPrestamo(id) {
   const p = id ? D().prestamos.find(x => x.id === id) : null;
   formEntidad({
     titulo: p ? 'Editar préstamo' : 'Nuevo préstamo', vals: p || {},
-    campos: v => `${fTxt('nombre', 'Nombre', v.nombre, 'Préstamo consolidación')}${campoBanco(v)}${fNum('montoOriginal', 'Monto prestado', v.montoOriginal)}<div class="two">${fNum('cuota', 'Cuota mensual', v.cuota)}${fInt('diaPago', 'Día de pago', v.diaPago, 1, 31)}</div><div class="two">${fInt('totalCuotas', 'Total de cuotas', v.totalCuotas, 1)}${fInt('cuotasPagadasInicial', 'Cuotas ya pagadas', v.cuotasPagadasInicial || 0, 0)}</div><p class="hint">Las cuotas que pagues desde la app se suman solas.${p && p.tabla ? ` Este préstamo tiene su tabla de ${p.tabla.length} cuotas cargada: las fechas y montos de cada mes salen de ahí.` : ''}</p>`,
+    campos: v => `${fTxt('nombre', 'Nombre', v.nombre, 'Préstamo')}${campoBanco(v)}${fNum('montoOriginal', 'Monto prestado', v.montoOriginal)}<div class="two">${fNum('cuota', 'Cuota mensual', v.cuota)}${fInt('diaPago', 'Día de pago', v.diaPago, 1, 31)}</div><div class="two">${fInt('totalCuotas', 'Total de cuotas', v.totalCuotas, 1)}${fInt('cuotasPagadasInicial', 'Cuotas ya pagadas', v.cuotasPagadasInicial || 0, 0)}</div><p class="hint">Las cuotas que pagues desde la app se suman solas.${p && p.tabla ? ` Este préstamo tiene su tabla de ${p.tabla.length} cuotas cargada: las fechas y montos de cada mes salen de ahí.` : ''}</p>`,
     guardar: f => {
       if (!f.nombre?.trim()) return 'Ponle un nombre.';
       if (num(f.cuota) <= 0 || num(f.totalCuotas) <= 0) return 'Ingresa la cuota y el total de cuotas.';
@@ -1205,7 +1205,7 @@ function formDeuda(id) {
   const d = id ? D().deudas.find(x => x.id === id) : null;
   formEntidad({
     titulo: d ? 'Editar deuda' : 'Nueva deuda sin fecha', vals: d || {},
-    campos: v => fTxt('nombre', 'A quién le debes', v.nombre, 'Mis padres') + fNum('monto', 'Monto total que te prestaron', v.monto) + fTxt('nota', 'Nota (opcional)', v.nota, 'Para qué fue'),
+    campos: v => fTxt('nombre', 'A quién le debes', v.nombre, 'Familiar, amigo…') + fNum('monto', 'Monto total que te prestaron', v.monto) + fTxt('nota', 'Nota (opcional)', v.nota, 'Para qué fue'),
     guardar: f => {
       if (!f.nombre?.trim()) return 'Escribe a quién le debes.';
       if (num(f.monto) <= 0) return 'Ingresa el monto.';
@@ -1221,7 +1221,7 @@ function formProducto(id) {
   const p = id ? D().productos.find(x => x.id === id) : null;
   formEntidad({
     titulo: p ? 'Editar producto' : 'Nuevo producto', vals: p || { minimo: 2 },
-    campos: v => fTxt('nombre', 'Nombre', v.nombre, 'Lubricante 5W30') + `<div class="two">${fNum('costo', 'Te cuesta', v.costo)}${fNum('precio', 'Lo vendes en', v.precio)}</div><div class="two">${fInt('stockInicial', p ? 'Stock inicial' : 'Cuántos tienes hoy', v.stockInicial || 0, 0)}${fInt('minimo', 'Avisar cuando queden', v.minimo, 0)}</div>${p ? `<p class="hint">Stock actual: ${stock(p)}. Las compras y ventas lo actualizan solas.</p><button type="button" class="btn sm" style="margin:8px 0 12px" data-a="ajustarStock" data-v="${esc(p.id)}">Ajustar stock (conteo, dañado, uso propio)</button>` : ''}`,
+    campos: v => fTxt('nombre', 'Nombre', v.nombre, 'Producto') + `<div class="two">${fNum('costo', 'Te cuesta', v.costo)}${fNum('precio', 'Lo vendes en', v.precio)}</div><div class="two">${fInt('stockInicial', p ? 'Stock inicial' : 'Cuántos tienes hoy', v.stockInicial || 0, 0)}${fInt('minimo', 'Avisar cuando queden', v.minimo, 0)}</div>${p ? `<p class="hint">Stock actual: ${stock(p)}. Las compras y ventas lo actualizan solas.</p><button type="button" class="btn sm" style="margin:8px 0 12px" data-a="ajustarStock" data-v="${esc(p.id)}">Ajustar stock (conteo, dañado, uso propio)</button>` : ''}`,
     guardar: f => {
       if (!f.nombre?.trim()) return 'Ponle un nombre.';
       if (num(f.precio) <= 0) return 'Ingresa el precio de venta.';
@@ -1238,7 +1238,7 @@ function formAjuste(pid) {
   formEntidad({
     titulo: 'Ajustar stock', vals: { real: stock(p), motivo: 'Conteo', fecha: F.iso(F.hoy()) }, ok: 'Stock ajustado',
     campos: v => `<p class="sub" style="margin-bottom:10px">${esc(p.nombre)} · según la app tienes <b>${stock(p)}</b></p>` + fInt('real', '¿Cuántos tienes realmente?', v.real, 0)
-      + fSel('motivo', 'Motivo', [['Conteo', 'Conté y no cuadraba'], ['Dañado o perdido', 'Se dañó o se perdió'], ['Uso personal', 'Lo usé para mí'], ['Uso en el taller', 'Lo usé en el taller sin cobrar'], ['Otro', 'Otro']], v.motivo)
+      + fSel('motivo', 'Motivo', [['Conteo', 'Conté y no cuadraba'], ['Dañado o perdido', 'Se dañó o se perdió'], ['Uso personal', 'Lo usé para mí'], ['Uso en el trabajo', 'Lo usé en el trabajo sin cobrar'], ['Otro', 'Otro']], v.motivo)
       + fFecha('fecha', 'Fecha', v.fecha) + `<p class="hint">Solo corrige cuántos tienes; no mueve dinero de la caja.</p>`,
     guardar: f => {
       const real = Math.round(num(f.real)); if (real < 0) return 'No puede ser negativo.';
@@ -1252,7 +1252,7 @@ function formInversion(id) {
   const i = id ? D().inversiones.find(x => x.id === id) : null;
   formEntidad({
     titulo: i ? 'Editar inversión' : 'Nueva inversión', vals: i || {},
-    campos: v => fTxt('nombre', 'Nombre', v.nombre, 'Siembra') + fTxt('descripcion', 'Descripción (opcional)', v.descripcion) + fNum('invertidoAntes', 'Ya invertido antes de usar la app (opcional)', v.invertidoAntes) + `<div class="two">${fFecha('fechaRetorno', 'Fecha estimada de cosecha o retorno', v.fechaRetorno)}${fNum('esperado', 'Cuánto esperas recuperar', v.esperado)}</div>`,
+    campos: v => fTxt('nombre', 'Nombre', v.nombre, 'Proyecto') + fTxt('descripcion', 'Descripción (opcional)', v.descripcion) + fNum('invertidoAntes', 'Ya invertido antes de usar la app (opcional)', v.invertidoAntes) + `<div class="two">${fFecha('fechaRetorno', 'Fecha estimada de retorno', v.fechaRetorno)}${fNum('esperado', 'Cuánto esperas recuperar', v.esperado)}</div>`,
     guardar: f => {
       if (!f.nombre?.trim()) return 'Ponle un nombre.';
       const o = i || { id: Datos.id() };
@@ -1283,7 +1283,7 @@ const urlCalendario = (tok, webcal) => `${webcal ? 'webcal' : 'https'}://mlyzgiq
 function formTelegram() {
   formEntidad({
     titulo: 'Conectar Telegram', vals: { chat: D().ajustes.telegramChatId || '' }, ok: 'Telegram guardado',
-    campos: v => `<p class="sub" style="margin-bottom:10px">1. En Telegram abre <b>@EstebanUC_Bot</b> y escríbele <b>/start</b>.<br>2. Te responderá con un número. Cópialo y pégalo aquí.</p>` + fTxt('chat', 'Número que te dio el bot', v.chat, '123456789') + `<p class="hint">Para desconectar, borra el número y guarda.</p>`,
+    campos: v => `<p class="sub" style="margin-bottom:10px">1. En Telegram abre <b>tu bot</b> y escríbele <b>/start</b>.<br>2. Te responderá con un número. Cópialo y pégalo aquí.</p>` + fTxt('chat', 'Número que te dio el bot', v.chat, '123456789') + `<p class="hint">Para desconectar, borra el número y guarda.</p>`,
     guardar: f => {
       const chat = String(f.chat || '').trim();
       if (chat && !/^-?\d{5,15}$/.test(chat)) return 'Ese no parece el número del bot. Copia solo los dígitos.';

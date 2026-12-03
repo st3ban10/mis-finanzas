@@ -18,14 +18,14 @@ const Datos = (() => {
       { id: 'fondo-equipos', espacio: 'negocio', nombre: 'Fondo de equipos y herramientas', objetivo: 0, inicial: 0 }
     ],
     productos: [],
-    inversiones: [{ id: 'siembra', nombre: 'Siembra', descripcion: 'Emprendimiento agrícola' }],
+    inversiones: [],
     movimientos: [],
     suscripciones: [],
     categorias: {
       gastoPersonal: ['Comida', 'Gasolina', 'Transporte', 'Suscripciones', 'Ocio', 'Ropa', 'Salud', 'Telefonía', 'Regalos', 'Otros'],
       ingresoPersonal: ['Sueldo', 'Otros'],
       gastoNegocio: ['Equipos y herramientas', 'Materiales', 'Software', 'Otros'],
-      inversion: ['Abono', 'Fertilizante', 'Semillas', 'Mano de obra', 'Riego', 'Otros']
+      inversion: ['Materiales', 'Mano de obra', 'Equipos', 'Servicios', 'Otros']
     }
   });
 
