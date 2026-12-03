@@ -76,12 +76,31 @@ function stock(p) {
 const ahorrado = meta => r2(num(meta.inicial) + sum(D().movimientos.filter(m => m.metaId === meta.id && (m.tipo === 'ahorro' || m.tipo === 'retiro_ahorro')), m => m.tipo === 'ahorro' ? num(m.monto) : -num(m.monto)));
 function prestamoInfo(p) {
   // Se cuenta por monto pagado, así un pago parcial o un abono extra se reflejan bien.
-  const cuota = num(p.cuota), total = num(p.totalCuotas), ini = num(p.cuotasPagadasInicial);
   const pagado = sum(D().movimientos.filter(m => m.tipo === 'pago_prestamo' && m.prestamoId === p.id), m => num(m.monto));
+  const ini = num(p.cuotasPagadasInicial);
+  // Con tabla de cuotas (por ejemplo amortización alemana: cada cuota es distinta).
+  if (Array.isArray(p.tabla) && p.tabla.length) {
+    const t = p.tabla, total = t.length;
+    let resto = pagado, pagadas = Math.min(ini, total), parcial = 0;
+    for (let i = pagadas; i < total; i++) {
+      const c = num(t[i].cuota);
+      if (resto + 0.005 >= c) { resto -= c; pagadas++; } else { parcial = resto; break; }
+    }
+    const totalPagar = sum(t, c => num(c.cuota)), porPagar = sum(t.slice(Math.min(ini, total)), c => num(c.cuota));
+    const deuda = r2(Math.max(0, porPagar - pagado)), sig = t[pagadas];
+    return {
+      pagadas, total, rest: total - pagadas, deuda, tabla: true, totalPagar: r2(totalPagar),
+      capitalPagado: r2(sum(t.slice(0, pagadas), c => num(c.capital))), capitalTotal: r2(sum(t, c => num(c.capital))),
+      costoTotal: r2(sum(t, c => num(c.interes) + num(c.seguro))),
+      proximo: sig ? F.habilAnterior(F.parse(sig.fecha)) : null, fechaTabla: sig ? F.parse(sig.fecha) : null,
+      cuotaActual: sig ? r2(num(sig.cuota) - parcial) : 0, fin: F.parse(t[total - 1].fecha)
+    };
+  }
+  const cuota = num(p.cuota), total = num(p.totalCuotas);
   const deuda = r2(Math.max(0, (total - ini) * cuota - pagado));
   const pagadas = Math.min(total, ini + (cuota > 0 ? Math.floor((pagado + 0.005) / cuota) : 0));
   const rest = Math.max(0, total - pagadas);
-  return { pagadas, total, rest, deuda, proximo: deuda > 0 && p.diaPago ? F.proximoPagoPrestamo(p) : null };
+  return { pagadas, total, rest, deuda, cuotaActual: cuota, proximo: deuda > 0 && p.diaPago ? F.proximoPagoPrestamo(p) : null };
 }
 const deudaPendiente = d => r2(Math.max(0, num(d.monto) - sum(D().movimientos.filter(m => m.tipo === 'pago_deuda' && m.deudaId === d.id), m => num(m.monto))));
 const enRango = (m, desde, hasta) => { const f = F.parse(m.fecha); return f >= desde && f < hasta; };
@@ -224,7 +243,7 @@ function vencimientos(dias) {
   }
   for (const p of D().prestamos) {
     const pi = prestamoInfo(p);
-    if (pi.proximo && pi.proximo <= lim) ev.push({ fecha: pi.proximo, tipo: 'prestamo', nombre: p.nombre, monto: num(p.cuota) });
+    if (pi.proximo && pi.proximo <= lim) ev.push({ fecha: pi.proximo, tipo: 'prestamo', nombre: p.nombre, monto: pi.cuotaActual });
   }
   for (const s of D().suscripciones || []) {
     const d = proximoCobroSub(s, h);
@@ -500,12 +519,42 @@ function vTarjetas() {
   h += `<h2>Alertas</h2><div class="card"><p class="sub">Pasa a tu calendario las fechas de corte y de pago de los próximos 12 meses, con avisos 5 y 2 días antes del pago, el mismo día del corte y 2 días antes de cada suscripción.</p>${estado}<div class="btns" style="margin-top:10px"><button class="btn pri" data-a="calendario">Agregar al calendario</button></div></div>`;
   return h;
 }
+// Préstamo con tabla de cuotas: lo importante arriba (próxima cuota, avance, cuánto falta) y la tabla completa plegada.
+function tarjetaPrestamoTabla(p, i) {
+  const pct = i.capitalTotal > 0 ? i.capitalPagado / i.capitalTotal * 100 : 0, id = esc(p.id);
+  const filas = p.tabla.map((c, k) => {
+    const estado = k < i.pagadas ? '<span class="pill ok">Pagada</span>' : k === i.pagadas ? '<span class="pill warn">Próxima</span>' : '';
+    return `<tr style="${k === i.pagadas ? 'font-weight:600' : k < i.pagadas ? 'color:var(--hint)' : ''}"><td>${c.n || k + 1}</td><td>${F.corta(F.parse(c.fecha))} ${F.parse(c.fecha).getFullYear()}</td><td style="text-align:right">${money(num(c.cuota))}</td><td style="text-align:right">${estado}</td></tr>`;
+  }).join('');
+  return `<div class="card">
+    <div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><span class="t" style="display:flex;align-items:center">${bancoBadge(p)}${esc(p.nombre)}${p.institucion ? ' · ' + esc(p.institucion) : ''}</span><button class="btn sm" data-a="editPrestamo" data-v="${id}">Editar</button></div>
+    ${i.rest ? `<div class="stat warn" style="margin:10px 0"><div class="l">Próxima cuota · ${F.corta(i.fechaTabla)} ${i.fechaTabla.getFullYear()}</div><div class="v">${money(i.cuotaActual)}</div></div>` : `<div class="tip ok" style="margin:10px 0">¡Préstamo pagado por completo!</div>`}
+    <div style="display:flex;justify-content:space-between;font-size:14px"><span>Falta por pagar</span><b>${money(i.deuda)}</b></div>
+    <div class="bar"><i class="ok" style="width:${pct}%"></i></div>
+    <div class="hint">Cuota ${i.pagadas} de ${i.total} pagadas · capital pagado ${money(i.capitalPagado)} de ${money(i.capitalTotal)} (${Math.round(pct)}%) · terminas en ${F.mesNombre(i.fin)}</div>
+    <div class="hint" style="margin-top:2px">En total pagarás ${money(i.totalPagar)}: ${money(i.capitalTotal)} del préstamo + ${money(i.costoTotal)} de intereses y seguro.</div>
+    <details class="info" style="margin-top:10px"><summary>Ver tabla de cuotas (${i.total})</summary><table style="width:100%;font-size:13px;margin-top:6px;border-collapse:collapse"><thead><tr class="hint"><td>#</td><td>Fecha</td><td style="text-align:right">Cuota</td><td></td></tr></thead><tbody>${filas}</tbody></table></details>
+    ${i.rest ? `<div style="margin-top:10px"><button class="btn sm pri" data-a="pagar" data-v="p:${id}">Registrar pago de cuota</button></div>` : ''}
+  </div>`;
+}
+function importarTablaPrestamo(d) {
+  if (!d || d.tipo !== 'tabla-prestamo' || !Array.isArray(d.cuotas) || !d.cuotas.length) throw new Error('formato');
+  const cuotas = d.cuotas.map((c, k) => ({ n: c.n || k + 1, fecha: String(c.fecha), capital: r2(num(c.capital)), interes: r2(num(c.interes)), seguro: r2(num(c.seguro)), cuota: r2(num(c.cuota)) }));
+  if (cuotas.some(c => !/^\d{4}-\d{2}-\d{2}$/.test(c.fecha) || c.cuota <= 0)) throw new Error('formato');
+  // Si ya existe el mismo préstamo (mismo banco y monto), se actualiza; si no, se crea.
+  let p = D().prestamos.find(x => x.institucion === d.institucion && num(x.montoOriginal) === num(d.monto));
+  if (!p) { p = { id: Datos.id(), cuotasPagadasInicial: 0 }; D().prestamos.push(p); }
+  Object.assign(p, { nombre: p.nombre || d.nombre || 'Préstamo', institucion: d.institucion || p.institucion || '', montoOriginal: r2(num(d.monto)), tabla: cuotas, totalCuotas: cuotas.length, cuota: cuotas[0].cuota, diaPago: F.parse(cuotas[0].fecha).getDate() });
+  Datos.guardar();
+  return p;
+}
 function vDeudas() {
   const r = resumenPersonal();
   let h = `<div class="hero"><div class="sub">Deuda total</div><div class="big">${money(r.deudaTotal)}</div><div class="hint">Tarjetas ${money(r.deudaT)} · Préstamos ${money(r.deudaP)} · Sin fecha ${money(r.deudaI)}</div></div>`;
-  h += `<h2>Préstamos <button class="btn sm" data-a="nuevoPrestamo">+ Agregar</button></h2>`;
+  h += `<h2>Préstamos <span style="display:flex;gap:6px"><button class="btn sm" data-a="importarPrestamo">Importar tabla</button><button class="btn sm" data-a="nuevoPrestamo">+ Agregar</button></span></h2><input type="file" id="archivoPrestamo" accept="application/json,.json" hidden>`;
   h += D().prestamos.length ? D().prestamos.map(p => {
     const i = prestamoInfo(p), pct = i.total > 0 ? i.pagadas / i.total * 100 : 0;
+    if (i.tabla) return tarjetaPrestamoTabla(p, i);
     return `<div class="card click" data-a="editPrestamo" data-v="${esc(p.id)}" style="cursor:pointer"><div style="display:flex;justify-content:space-between"><span class="t" style="display:flex;align-items:center">${bancoBadge(p)}${esc(p.nombre)}${p.institucion ? ' · ' + esc(p.institucion) : ''}</span><b>${money(num(p.cuota))}/mes</b></div><div class="bar"><i class="ok" style="width:${pct}%"></i></div><div class="hint">Cuota ${i.pagadas} de ${i.total} · faltan ${i.rest} (${money(i.deuda)})${i.proximo ? ' · próxima: ' + F.corta(i.proximo) : ''}</div><div style="margin-top:8px"><button class="btn sm" data-a="pagar" data-v="p:${esc(p.id)}">Registrar pago de cuota</button></div></div>`;
   }).join('') : `<div class="empty">Agrega tu préstamo. Puedes cargarlo desde la tabla de amortización.</div>`;
   h += `<h2>Deudas sin fecha <button class="btn sm" data-a="nuevaDeuda">+ Agregar</button></h2>`;
@@ -680,14 +729,14 @@ const optsCuentas = (lista, conSaldo = true) => lista.map(c => [c.id, nombreCuen
 function opcionesPago() {
   return [
     ...tarjetasCredito().filter(c => c.espacio === 'personal').map(c => ['c:' + c.id, `Tarjeta ${nombreCuenta(c)} · a pagar ${money(pagoDelMes(c))}`]),
-    ...D().prestamos.filter(p => prestamoInfo(p).rest > 0).map(p => ['p:' + p.id, `Cuota préstamo ${p.nombre} · ${money(num(p.cuota))}`]),
+    ...D().prestamos.filter(p => prestamoInfo(p).rest > 0).map(p => ['p:' + p.id, `Cuota préstamo ${p.nombre} · ${money(prestamoInfo(p).cuotaActual)}`]),
     ...D().deudas.filter(d => deudaPendiente(d) > 0).map(d => ['d:' + d.id, `Deuda con ${d.nombre} · pendiente ${money(deudaPendiente(d))}`])
   ];
 }
 function montoSugeridoPago(dest) {
   const [t, id] = String(dest || '').split(':');
   if (t === 'c') { const c = cuenta(id); return c ? pagoDelMes(c) || '' : ''; }
-  if (t === 'p') { const p = D().prestamos.find(x => x.id === id); return p ? num(p.cuota) : ''; }
+  if (t === 'p') { const p = D().prestamos.find(x => x.id === id); return p ? prestamoInfo(p).cuotaActual || '' : ''; }
   return '';
 }
 const MESES_DIFERIDO = [[1, 'No, pago normal (corriente)'], [3, 'Diferido a 3 meses'], [6, 'Diferido a 6 meses'], [9, 'Diferido a 9 meses'], [12, 'Diferido a 12 meses'], [18, 'Diferido a 18 meses'], [24, 'Diferido a 24 meses'], [36, 'Diferido a 36 meses']];
@@ -1075,7 +1124,7 @@ function formPrestamo(id) {
   const p = id ? D().prestamos.find(x => x.id === id) : null;
   formEntidad({
     titulo: p ? 'Editar préstamo' : 'Nuevo préstamo', vals: p || {},
-    campos: v => `${fTxt('nombre', 'Nombre', v.nombre, 'Préstamo consolidación')}${campoBanco(v)}${fNum('montoOriginal', 'Monto prestado', v.montoOriginal)}<div class="two">${fNum('cuota', 'Cuota mensual', v.cuota)}${fInt('diaPago', 'Día de pago', v.diaPago, 1, 31)}</div><div class="two">${fInt('totalCuotas', 'Total de cuotas', v.totalCuotas, 1)}${fInt('cuotasPagadasInicial', 'Cuotas ya pagadas', v.cuotasPagadasInicial || 0, 0)}</div><p class="hint">Las cuotas que pagues desde la app se suman solas.</p>`,
+    campos: v => `${fTxt('nombre', 'Nombre', v.nombre, 'Préstamo consolidación')}${campoBanco(v)}${fNum('montoOriginal', 'Monto prestado', v.montoOriginal)}<div class="two">${fNum('cuota', 'Cuota mensual', v.cuota)}${fInt('diaPago', 'Día de pago', v.diaPago, 1, 31)}</div><div class="two">${fInt('totalCuotas', 'Total de cuotas', v.totalCuotas, 1)}${fInt('cuotasPagadasInicial', 'Cuotas ya pagadas', v.cuotasPagadasInicial || 0, 0)}</div><p class="hint">Las cuotas que pagues desde la app se suman solas.${p && p.tabla ? ` Este préstamo tiene su tabla de ${p.tabla.length} cuotas cargada: las fechas y montos de cada mes salen de ahí.` : ''}</p>`,
     guardar: f => {
       if (!f.nombre?.trim()) return 'Ponle un nombre.';
       if (num(f.cuota) <= 0 || num(f.totalCuotas) <= 0) return 'Ingresa la cuota y el total de cuotas.';
@@ -1277,7 +1326,15 @@ function generarICS() {
   }
   const h = F.hoy();
   for (const p of D().prestamos) {
-    const i = prestamoInfo(p); if (!i.rest || !p.diaPago) continue;
+    const i = prestamoInfo(p);
+    if (i.tabla) { // cuotas exactas de la tabla, desde la próxima sin pagar
+      p.tabla.slice(i.pagadas, i.pagadas + 12).forEach(c => {
+        const d = F.habilAnterior(F.parse(c.fecha));
+        evento(`prestamo-${p.id}-${d8(d)}`, d, `Cuota ${c.n || ''}: ${p.nombre} (${money(num(c.cuota))})`, 'Pago de la cuota del préstamo.', [alarma('-P4DT16H', `${p.nombre}: la cuota de ${money(num(c.cuota))} vence en 5 días`), alarma('-P1DT16H', `${p.nombre}: paga hoy (vence en 2 días)`)]);
+      });
+      continue;
+    }
+    if (!i.rest || !p.diaPago) continue;
     let y = h.getFullYear(), mo = h.getMonth();
     if (F.habilAnterior(F.fechaDia(y, mo, p.diaPago)) < h) mo++;
     for (let k = 0; k < Math.min(i.rest, 12); k++) {
@@ -1299,7 +1356,7 @@ function generarICS() {
 function firmaCalendario() {
   return JSON.stringify([
     tarjetasCredito().map(c => [c.id, c.nombre, c.corteDia, c.pagoTipo, c.pagoDia, c.pagoDias]),
-    D().prestamos.map(p => [p.id, p.nombre, p.cuota, p.diaPago, p.totalCuotas, p.cuotasPagadasInicial]),
+    D().prestamos.map(p => [p.id, p.nombre, p.cuota, p.diaPago, p.totalCuotas, p.cuotasPagadasInicial, p.tabla ? p.tabla.length : 0]),
     (D().suscripciones || []).map(s => [s.id, s.nombre, s.monto, s.dia])
   ]);
 }
@@ -1344,6 +1401,7 @@ const ACC = {
   },
   verMov: v => verMov(v),
   verVenta: v => verVenta(v),
+  importarPrestamo: () => $('#archivoPrestamo').click(),
   cambiarLogin: () => { modoLogin = modoLogin === 'crear' ? 'entrar' : 'crear'; vistaLogin(); },
   subirNube: () => Nube.subirAhora(),
   cerrarSesion: async (v, b) => {
@@ -1405,6 +1463,13 @@ document.addEventListener('submit', e => {
   Datos.guardar(); const ok = modal.ok; cerrar(); render(); aviso(ok);
 });
 document.addEventListener('change', e => {
+  if (e.target.id === 'archivoPrestamo') {
+    const file = e.target.files[0]; if (!file) return;
+    file.text().then(t => { const p = importarTablaPrestamo(JSON.parse(t)); render(); aviso(`Tabla cargada: ${p.tabla.length} cuotas`); })
+      .catch(() => aviso('Ese archivo no es una tabla de préstamo válida'));
+    e.target.value = '';
+    return;
+  }
   if (e.target.id === 'archivo') {
     const file = e.target.files[0]; if (!file) return;
     file.text().then(t => {
