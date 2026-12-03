@@ -484,32 +484,49 @@ function vMovs() {
   if (f.fecha === 'rango') h += `<div class="two"><label class="f">Desde<input id="filtroDesde" type="date" value="${esc(f.desde)}"></label><label class="f">Hasta<input id="filtroHasta" type="date" value="${esc(f.hasta)}"></label></div>`;
   return h + `<div id="listaMovs">${listaMovsHTML(esp)}</div>`;
 }
+// Ordenar cuentas y tarjetas a gusto: el orden es el de la lista guardada; se cambia con ↑ ↓ dentro de cada grupo.
+const GRUPOS_ORDEN = {
+  bancos: c => !['credito', 'debito', 'billetera'].includes(c.tipo),
+  credito: c => c.tipo === 'credito',
+  debito: c => c.tipo === 'debito',
+  billetera: c => c.tipo === 'billetera'
+};
+function flechasOrden(c, g) {
+  const l = D().cuentas.filter(GRUPOS_ORDEN[g]), k = l.indexOf(c), id = esc(c.id);
+  return `<span style="display:flex;gap:6px;flex-shrink:0"><button class="btn sm" data-a="moverCuenta" data-v="${id}|-1" ${k === 0 ? 'disabled' : ''}>↑</button><button class="btn sm" data-a="moverCuenta" data-v="${id}|1" ${k === l.length - 1 ? 'disabled' : ''}>↓</button></span>`;
+}
+const filaOrden = (c, g) => `<div class="row"><div style="display:flex;align-items:center">${bancoBadge(c)}<div class="t">${esc(nombreCuenta(c))}</div></div>${flechasOrden(c, g)}</div>`;
+const botonOrden = (g, n) => n >= 2 ? `<button class="btn sm${ui.ordenar === g ? ' pri' : ''}" data-a="ordenar" data-v="${g}">${ui.ordenar === g ? 'Listo' : 'Ordenar'}</button> ` : '';
 function rowTarjeta(c) {
   const deuda = deudaTarjeta(c.id), cupo = num(c.cupo), aPagar = pagoDelMes(c), difs = diferidosDe(c);
   let fechas = '<div class="hint">Configura corte y pago tocando la tarjeta</div>', pill = '';
   if (c.corteDia) {
     const i = F.infoTarjeta(c), dp = F.diff(F.hoy(), i.pago);
-    fechas = `<div class="d">Corte: ${F.corta(i.proxCorte)} · Pago máx: ${F.corta(i.pago)}</div>`;
+    fechas = i.cortePago < F.hoy()
+      ? `<div class="d">Cortó: ${F.corta(i.cortePago)} · Pago máx: ${F.corta(i.pago)} · Próximo corte: ${F.corta(i.proxCorte)}</div>`
+      : `<div class="d">Corte: ${F.corta(i.proxCorte)} · Pago máx: ${F.corta(i.pago)}</div>`;
     pill = aPagar <= 0 ? '<span class="pill ok">Sin pago pendiente</span>' : dp <= 2 ? '<span class="pill bad">Pagar ya</span>' : dp <= 5 ? '<span class="pill warn">Pagar pronto</span>' : '<span class="pill ok">Al día</span>';
   }
   const pct = cupo > 0 ? Math.min(100, deuda / cupo * 100) : 0;
   const dif = difs.length ? `<div class="hint" style="margin-top:4px">A pagar este mes: <b>${money(aPagar)}</b> · Diferidos por facturar: ${money(sum(difs, x => x.i.pendiente))}</div>` + difs.map(x => `<div class="hint">· ${esc(x.m.categoria || 'Compra')} ${money(num(x.m.monto))}: cuota ${money(x.i.cuota)}, faltan ${x.i.restantes} de ${x.i.meses}</div>`).join('') : '';
+  if (ui.ordenar === 'credito') return `<div class="card" style="display:flex;justify-content:space-between;gap:8px;align-items:center"><span class="t" style="display:flex;align-items:center">${bancoBadge(c)}${esc(nombreCuenta(c))}</span>${flechasOrden(c, 'credito')}</div>`;
   return `<div class="card click" data-a="editCuenta" data-v="${esc(c.id)}" style="cursor:pointer"><div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><span class="t" style="display:flex;align-items:center">${bancoBadge(c)}${esc(nombreCuenta(c))}</span>${pill}</div>${fechas}${cupo > 0 ? `<div class="bar"><i class="${pct > 70 ? 'bad' : pct > 40 ? 'warn' : ''}" style="width:${pct}%"></i></div><div class="hint">${money(deuda)} usados de ${money(cupo)} · libre ${money(cupo - deuda)}</div>` : `<div class="hint" style="margin-top:4px">Deuda: ${money(deuda)}</div>`}${dif}</div>`;
 }
 function vTarjetas() {
   const cred = tarjetasCredito(), otras = D().cuentas.filter(c => c.tipo !== 'credito');
   const deudaT = sum(cred, c => deudaTarjeta(c.id)), cupoT = sum(cred, c => num(c.cupo));
-  let h = `<h2 style="margin-top:4px">Cuentas bancarias y efectivo <button class="btn sm" data-a="nuevaCuenta" data-v="ahorros">+ Agregar</button></h2>`;
-  h += otras.filter(c => c.tipo !== 'billetera' && c.tipo !== 'debito').map(c => `<div class="row click" data-a="editCuenta" data-v="${esc(c.id)}"><div style="display:flex;align-items:center">${bancoBadge(c)}<div><div class="t">${esc(nombreCuenta(c))}</div><div class="d">${TIPO_CUENTA[c.tipo] || ''} · ${c.espacio === 'negocio' ? 'Negocio' : 'Personal'}</div></div></div><div class="r"><b>${money(saldo(c.id))}</b></div></div>`).join('');
+  const bancos = otras.filter(GRUPOS_ORDEN.bancos);
+  let h = `<h2 style="margin-top:4px">Cuentas bancarias y efectivo <span>${botonOrden('bancos', bancos.length)}<button class="btn sm" data-a="nuevaCuenta" data-v="ahorros">+ Agregar</button></span></h2>`;
+  h += bancos.map(c => ui.ordenar === 'bancos' ? filaOrden(c, 'bancos') : `<div class="row click" data-a="editCuenta" data-v="${esc(c.id)}"><div style="display:flex;align-items:center">${bancoBadge(c)}<div><div class="t">${esc(nombreCuenta(c))}</div><div class="d">${TIPO_CUENTA[c.tipo] || ''} · ${c.espacio === 'negocio' ? 'Negocio' : 'Personal'}</div></div></div><div class="r"><b>${money(saldo(c.id))}</b></div></div>`).join('');
   if (cuentasConSaldo('personal').length >= 2) h += `<button class="btn sm" style="margin:2px 0 4px" data-a="nuevo" data-v="mover">Sacar del cajero o pasar entre mis cuentas</button>`;
-  h += `<h2>Tarjetas de crédito <button class="btn sm" data-a="nuevaCuenta" data-v="credito">+ Agregar</button></h2>`;
+  h += `<h2>Tarjetas de crédito <span>${botonOrden('credito', cred.length)}<button class="btn sm" data-a="nuevaCuenta" data-v="credito">+ Agregar</button></span></h2>`;
   if (cred.length) h += `<div class="grid2"><div class="stat warn"><div class="l">Deuda en tarjetas</div><div class="v">${money(deudaT)}</div></div><div class="stat"><div class="l">Cupo libre</div><div class="v">${money(Math.max(0, cupoT - deudaT))}</div></div></div>`;
   h += cred.length ? cred.map(rowTarjeta).join('') : `<div class="empty">Agrega tus tarjetas de crédito con su deuda actual, día de corte y día de pago.</div>`;
   const debs = otras.filter(c => c.tipo === 'debito');
-  if (debs.length) h += `<h3 style="font-size:14px;margin:14px 0 6px">Tarjetas de débito</h3>` + debs.map(c => { const v = c.cuentaVinculadaId && cuenta(c.cuentaVinculadaId); return `<div class="row click" data-a="editCuenta" data-v="${esc(c.id)}"><div style="display:flex;align-items:center">${bancoBadge(c)}<div><div class="t">${esc(nombreCuenta(c))}</div><div class="d">${v ? 'Sale de ' + esc(nombreCuenta(v)) : 'Lleva su propio saldo'}</div></div></div><div class="r"><b>${money(saldo(v ? v.id : c.id))}</b></div></div>`; }).join('');
+  if (debs.length) h += `<h3 style="font-size:14px;margin:14px 0 6px;display:flex;justify-content:space-between;align-items:center">Tarjetas de débito <span>${botonOrden('debito', debs.length)}</span></h3>` + debs.map(c => { if (ui.ordenar === 'debito') return filaOrden(c, 'debito'); const v = c.cuentaVinculadaId && cuenta(c.cuentaVinculadaId); return `<div class="row click" data-a="editCuenta" data-v="${esc(c.id)}"><div style="display:flex;align-items:center">${bancoBadge(c)}<div><div class="t">${esc(nombreCuenta(c))}</div><div class="d">${v ? 'Sale de ' + esc(nombreCuenta(v)) : 'Lleva su propio saldo'}</div></div></div><div class="r"><b>${money(saldo(v ? v.id : c.id))}</b></div></div>`; }).join('');
   const bill = otras.filter(c => c.tipo === 'billetera');
-  h += `<h2>Otros medios de pago <button class="btn sm" data-a="nuevaCuenta" data-v="billetera">+ Agregar</button></h2>`;
-  h += bill.length ? bill.map(c => `<div class="row click" data-a="editCuenta" data-v="${esc(c.id)}"><div style="display:flex;align-items:center">${bancoBadge(c)}<div><div class="t">${esc(nombreCuenta(c))}</div><div class="d">Solo medio de pago</div></div></div></div>`).join('') : `<div class="empty">Por ejemplo Ugly Cash o Binance. Se usan solo para anotar con qué pagaste.</div>`;
+  h += `<h2>Otros medios de pago <span>${botonOrden('billetera', bill.length)}<button class="btn sm" data-a="nuevaCuenta" data-v="billetera">+ Agregar</button></span></h2>`;
+  h += bill.length ? bill.map(c => ui.ordenar === 'billetera' ? filaOrden(c, 'billetera') : `<div class="row click" data-a="editCuenta" data-v="${esc(c.id)}"><div style="display:flex;align-items:center">${bancoBadge(c)}<div><div class="t">${esc(nombreCuenta(c))}</div><div class="d">Solo medio de pago</div></div></div></div>`).join('') : `<div class="empty">Por ejemplo Ugly Cash o Binance. Se usan solo para anotar con qué pagaste.</div>`;
   const subs = D().suscripciones || [];
   h += `<h2>Suscripciones <button class="btn sm" data-a="nuevaSub">+ Agregar</button></h2>`;
   h += subs.length ? `<div class="stat" style="margin-bottom:8px"><div class="l">Total al mes en suscripciones</div><div class="v">${money(totalSuscripciones())}</div><div class="hint">${money(totalSuscripciones() * 12)} al año</div></div>` + subs.slice().sort((x, y) => num(x.dia) - num(y.dia)).map(s => `<div class="row click" data-a="editSub" data-v="${esc(s.id)}"><div><div class="t">${esc(s.nombre)}</div><div class="d">Se cobra el ${num(s.dia)} de cada mes · próximo ${F.corta(proximoCobroSub(s))}${cuenta(s.cuentaId) ? ' · ' + esc(cuenta(s.cuentaId).nombre) : ''}</div></div><div class="r"><b>${money(num(s.monto))}</b></div></div>`).join('') : `<div class="empty">Agrega tus streamings y cuentas de IA con lo que cuestan y el día de cobro.</div>`;
@@ -1134,7 +1151,7 @@ function formCuenta(id, tipoInicial) {
         h += fSel('pagoTipo', 'La fecha máxima de pago es…', [['fijo', 'Un día fijo del mes'], ['dias', 'Unos días después del corte']], v.pagoTipo, true);
         h += v.pagoTipo === 'dias' ? fInt('pagoDias', 'Días después del corte', v.pagoDias || 15, 1, 60) : fInt('pagoDia', 'Día de pago máximo (1 a 31)', v.pagoDia, 1, 31);
         h += fChk('consolidada', 'Esta tarjeta ya la pagué con un préstamo', v.consolidada);
-        if (c) h += `<p class="hint" style="margin:6px 0 8px">¿La app calculó mal la fecha de este mes? Corrígela aquí. Solo aplica a este ciclo.</p><div class="two">${fFecha('manualCorte', 'Corte real', v.manualCorte)}${fFecha('manualPago', 'Pago máximo real', v.manualPago)}</div>`;
+        if (c) h += `<p class="hint" style="margin:6px 0 8px">¿La app calculó mal la fecha de este mes? Corrígela aquí (sirve también el último corte, aunque ya haya pasado). Solo aplica a este ciclo.</p><div class="two">${fFecha('manualCorte', 'Corte real', v.manualCorte)}${fFecha('manualPago', 'Pago máximo real', v.manualPago)}</div>`;
       } else if (v.tipo === 'billetera') {
         h += `<p class="hint" style="margin:0 0 10px">Se usa solo para anotar con qué pagaste (por ejemplo, streaming con Ugly Cash). No lleva saldo ni recargas.</p>`;
       } else {
@@ -1495,6 +1512,14 @@ const ACC = {
   verMov: v => verMov(v),
   verVenta: v => verVenta(v),
   importarPrestamo: () => $('#archivoPrestamo').click(),
+  ordenar: v => { ui.ordenar = ui.ordenar === v ? null : v; render(); },
+  moverCuenta: v => {
+    const [id, d] = v.split('|'), arr = D().cuentas, c = arr.find(x => x.id === id); if (!c) return;
+    const g = Object.keys(GRUPOS_ORDEN).find(k => GRUPOS_ORDEN[k](c)), l = arr.filter(GRUPOS_ORDEN[g]);
+    const otro = l[l.indexOf(c) + Number(d)]; if (!otro) return;
+    const i = arr.indexOf(c), j = arr.indexOf(otro); arr[i] = otro; arr[j] = c;
+    Datos.guardar(); render();
+  },
   colPrestamo: v => {
     const [pid, col] = v.split('|'), p = D().prestamos.find(x => x.id === pid); if (!p) return;
     let cols = (Array.isArray(p.columnas) && p.columnas.length ? p.columnas : COLS_DEFECTO).slice();

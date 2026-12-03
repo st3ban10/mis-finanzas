@@ -59,13 +59,19 @@ const Fechas = (() => {
   }
   function infoTarjeta(t, h = hoy()) {
     const man = t.manual || {};
-    let proxCorte = proximoCorteDesde(t, h);
-    if (man.corte) { const mc = parse(man.corte); if (mc >= h && diff(h, mc) <= 45) proxCorte = mc; }
-    let pago = pagoDeCorte(t, corteAnterior(t, h));
-    if (pago < h) pago = pagoDeCorte(t, proxCorte);
+    let proxCorte = proximoCorteDesde(t, h), ultCorte = corteAnterior(t, h);
+    // Corte real escrito a mano: si ya pasó (hasta 45 días) es el último corte; si viene, es el próximo.
+    if (man.corte) {
+      const mc = parse(man.corte);
+      if (mc >= h && diff(h, mc) <= 45) proxCorte = mc;
+      else if (mc < h && diff(mc, h) <= 45) { ultCorte = mc; const sig = fechaDia(mc.getFullYear(), mc.getMonth() + 1, t.corteDia); if (sig > proxCorte) proxCorte = sig; }
+    }
+    let pago = pagoDeCorte(t, ultCorte), cortePago = ultCorte;
+    if (pago < h) { pago = pagoDeCorte(t, proxCorte); cortePago = proxCorte; }
     if (man.pago) { const mp = parse(man.pago); if (mp >= h) pago = mp; }
     const pagoCompraHoy = pagoDeCorte(t, proxCorte);
-    return { proxCorte, pago, pagoCompraHoy, diasCompra: diff(h, pagoCompraHoy) };
+    // cortePago: el corte al que corresponde el pago que viene (si ya pasó, la tarjeta lo muestra como "Cortó").
+    return { proxCorte, ultCorte, cortePago, pago, pagoCompraHoy, diasCompra: diff(h, pagoCompraHoy) };
   }
   // Ciclos futuros para el calendario
   function ciclos(t, n, h = hoy()) {
