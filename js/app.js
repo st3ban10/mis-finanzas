@@ -632,17 +632,18 @@ function importarTablaPrestamo(d) {
 }
 function vDeudas() {
   const r = resumenPersonal();
-  let h = `<div class="hero"><div class="sub">Deuda total</div><div class="big">${money(r.deudaTotal)}</div><div class="hint">Tarjetas ${money(r.deudaT)} · Préstamos ${money(r.deudaP)} · Sin fecha ${money(r.deudaI)}</div></div>`;
-  h += `<h2>Préstamos <span style="display:flex;gap:6px"><button class="btn sm" data-a="importarPrestamo">Subir PDF de la tabla</button><button class="btn sm" data-a="nuevoPrestamo">+ Agregar</button></span></h2><input type="file" id="archivoPrestamo" accept="application/pdf,.pdf,application/json,.json" hidden>`;
-  h += D().prestamos.length ? D().prestamos.map(p => {
+  let h = `<div class="hero"><div class="sub">Deuda total</div><div class="big">${money(r.deudaTotal)}</div><div class="hint">Tarjetas ${money(r.deudaT)} · Sin fecha ${money(r.deudaI)} · Préstamos ${money(r.deudaP)}</div></div>`;
+  // Orden: tarjetas, deudas sin fecha y al final préstamos.
+  let pr = `<h2>Préstamos <span style="display:flex;gap:6px"><button class="btn sm" data-a="importarPrestamo">Subir PDF de la tabla</button><button class="btn sm" data-a="nuevoPrestamo">+ Agregar</button></span></h2><input type="file" id="archivoPrestamo" accept="application/pdf,.pdf,application/json,.json" hidden>`;
+  pr += D().prestamos.length ? D().prestamos.map(p => {
     const i = prestamoInfo(p), pct = i.total > 0 ? i.pagadas / i.total * 100 : 0;
     if (i.tabla) return tarjetaPrestamoTabla(p, i);
     return `<div class="card click" data-a="editPrestamo" data-v="${esc(p.id)}" style="cursor:pointer"><div style="display:flex;justify-content:space-between"><span class="t" style="display:flex;align-items:center">${bancoBadge(p)}${esc(p.nombre)}${p.institucion ? ' · ' + esc(p.institucion) : ''}</span><b>${money(num(p.cuota))}/mes</b></div><div class="bar"><i class="ok" style="width:${pct}%"></i></div><div class="hint">Cuota ${i.pagadas} de ${i.total} · faltan ${i.rest} (${money(i.deuda)})${i.proximo ? ' · próxima: ' + F.corta(i.proximo) : ''}</div><div style="margin-top:8px"><button class="btn sm" data-a="pagar" data-v="p:${esc(p.id)}">Registrar pago de cuota</button></div></div>`;
   }).join('') : `<div class="empty">Agrega tu préstamo. Puedes cargarlo desde la tabla de amortización.</div>`;
-  h += `<h2>Deudas sin fecha <button class="btn sm" data-a="nuevaDeuda">+ Agregar</button></h2>`;
-  h += D().deudas.length ? D().deudas.map(d => `<div class="card"><div class="click" data-a="editDeuda" data-v="${esc(d.id)}" style="cursor:pointer;display:flex;justify-content:space-between;gap:10px"><div><div class="t">${esc(d.nombre)}</div><div class="d">${d.nota ? esc(d.nota) + ' · ' : ''}de ${money(num(d.monto))}</div></div><div class="r"><b>${money(deudaPendiente(d))}</b><div class="d">pendiente</div></div></div>${deudaPendiente(d) > 0 ? `<div style="margin-top:8px"><button class="btn sm" data-a="pagar" data-v="d:${esc(d.id)}">Registrar un pago</button></div>` : ''}</div>`).join('') : `<div class="empty">Por ejemplo, dinero que te prestó un familiar o un amigo. No genera alertas.</div>`;
+  let sf = `<h2>Deudas sin fecha <button class="btn sm" data-a="nuevaDeuda">+ Agregar</button></h2>`;
+  sf += D().deudas.length ? D().deudas.map(d => `<div class="card"><div class="click" data-a="editDeuda" data-v="${esc(d.id)}" style="cursor:pointer;display:flex;justify-content:space-between;gap:10px"><div><div class="t">${esc(d.nombre)}</div><div class="d">${d.nota ? esc(d.nota) + ' · ' : ''}de ${money(num(d.monto))}</div></div><div class="r"><b>${money(deudaPendiente(d))}</b><div class="d">pendiente</div></div></div>${deudaPendiente(d) > 0 ? `<div style="margin-top:8px"><button class="btn sm" data-a="pagar" data-v="d:${esc(d.id)}">Registrar un pago</button></div>` : ''}</div>`).join('') : `<div class="empty">Por ejemplo, dinero que te prestó un familiar o un amigo. No genera alertas.</div>`;
   h += `<h2>Tarjetas</h2>` + (tarjetasCredito().filter(c => deudaTarjeta(c.id) > 0).map(c => `<div class="row click" data-a="pagar" data-v="c:${esc(c.id)}"><div><div class="t" style="display:flex;align-items:center">${bancoBadge(c)}${esc(c.nombre)}</div><div class="d">A pagar este mes ${money(pagoDelMes(c))} · toca para registrar un pago</div></div><div class="r"><b>${money(deudaTarjeta(c.id))}</b><div class="d">deuda total</div></div></div>`).join('') || `<div class="empty">No tienes deuda en tarjetas.</div>`);
-  return h;
+  return h + sf + pr;
 }
 
 // ===================== Vistas: Negocio =====================
