@@ -1159,10 +1159,20 @@ function formCuenta(id, tipoInicial) {
       if (!c) D().cuentas.push(o);
       return null;
     },
+    // Borrar cuenta o tarjeta. Si tiene movimientos, se avisa primero y, si confirmas, se borran con ella.
     eliminar: c && !['efectivo', 'caja-negocio'].includes(c.id) ? () => {
-      if (D().movimientos.some(m => m.cuentaId === c.id || m.cuentaDestinoId === c.id || m.medioId === c.id)) return 'Esta cuenta tiene movimientos. Elimina primero esos movimientos.';
-      if (D().cuentas.some(x => x.cuentaVinculadaId === c.id)) return 'Hay una tarjeta de débito conectada a esta cuenta. Cámbiala o elimínala primero.';
-      D().cuentas = D().cuentas.filter(x => x.id !== c.id); return null;
+      const usa = m => m.cuentaId === c.id || m.cuentaDestinoId === c.id || m.medioId === c.id;
+      const movs = D().movimientos.filter(usa).length;
+      if (movs && !modal.confirmoTodo) {
+        modal.pideConfirmarTodo = true;
+        return `Esta ${c.tipo === 'credito' || c.tipo === 'debito' ? 'tarjeta' : 'cuenta'} tiene ${movs} movimiento${movs === 1 ? '' : 's'}. Si la eliminas, también se borrarán. Toca "Sí, eliminar todo" para confirmar.`;
+      }
+      D().movimientos = D().movimientos.filter(m => !usa(m));
+      D().cuentas.forEach(x => { if (x.cuentaVinculadaId === c.id) x.cuentaVinculadaId = ''; }); // las tarjetas de débito conectadas quedan sin cuenta
+      (D().suscripciones || []).forEach(s => { if (s.cuentaId === c.id) s.cuentaId = ''; });
+      if (D().ajustes.sueldoCuentaId === c.id) D().ajustes.sueldoCuentaId = 'efectivo';
+      D().cuentas = D().cuentas.filter(x => x.id !== c.id);
+      return null;
     } : null
   });
 }
@@ -1471,9 +1481,14 @@ const ACC = {
   kind: v => { Object.assign(modal.vals, leerForm(), { kind: v, monto: '' }); pintarModal(); },
   cerrar: () => cerrar(),
   eliminar: (v, b) => {
-    if (!pedirSegundoToque(b, '¿Seguro? Toca otra vez para eliminar')) return;
+    if (modal.pideConfirmarTodo && b && b.dataset.todo === '1') modal.confirmoTodo = true; // tercer toque: "Sí, eliminar todo"
+    else if (!pedirSegundoToque(b, '¿Seguro? Toca otra vez para eliminar')) return;
     const err = modal.eliminar();
-    if (err) { $('#err').textContent = err; return; }
+    if (err) {
+      $('#err').textContent = err;
+      if (modal.pideConfirmarTodo && b) { b.dataset.todo = '1'; b.dataset.armado = ''; b.textContent = 'Sí, eliminar todo'; b.style.background = 'var(--bad)'; b.style.color = '#fff'; }
+      return;
+    }
     const ok = modal.ok === 'Registrado' || modal.ok === 'Guardado' ? 'Eliminado' : modal.ok;
     Datos.guardar(); cerrar(); render(); aviso(ok);
   },
