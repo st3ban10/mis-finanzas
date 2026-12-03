@@ -520,12 +520,26 @@ function vTarjetas() {
   return h;
 }
 // Préstamo con tabla de cuotas: lo importante arriba (próxima cuota, avance, cuánto falta) y la tabla completa plegada.
+// Columnas que se pueden mostrar en la tabla de cuotas; cada préstamo guarda cuáles quieres ver.
+const COLS_PRESTAMO = {
+  fecha: ['Fecha', c => { const f = F.parse(c.fecha); return `${f.getDate()}/${f.getMonth() + 1}/${String(f.getFullYear()).slice(2)}`; }],
+  saldo: ['Saldo', c => money(c._saldo)],
+  capital: ['Capital', c => money(num(c.capital))],
+  interes: ['Interés', c => money(num(c.interes))],
+  seguro: ['Seguro', c => money(num(c.seguro))],
+  cuota: ['Cuota', c => money(num(c.cuota))],
+  estado: ['Estado', (c, k, i) => k < i.pagadas ? '<span class="pill ok">Pagada</span>' : k === i.pagadas ? '<span class="pill warn">Próxima</span>' : '']
+};
+const COLS_DEFECTO = ['fecha', 'saldo', 'capital', 'interes', 'cuota', 'estado'];
 function tarjetaPrestamoTabla(p, i) {
   const pct = i.capitalTotal > 0 ? i.capitalPagado / i.capitalTotal * 100 : 0, id = esc(p.id);
-  const filas = p.tabla.map((c, k) => {
-    const estado = k < i.pagadas ? '<span class="pill ok">Pagada</span>' : k === i.pagadas ? '<span class="pill warn">Próxima</span>' : '';
-    return `<tr style="${k === i.pagadas ? 'font-weight:600' : k < i.pagadas ? 'color:var(--hint)' : ''}"><td>${c.n || k + 1}</td><td>${F.corta(F.parse(c.fecha))} ${F.parse(c.fecha).getFullYear()}</td><td style="text-align:right">${money(num(c.cuota))}</td><td style="text-align:right">${estado}</td></tr>`;
-  }).join('');
+  const cols = (Array.isArray(p.columnas) && p.columnas.length ? p.columnas : COLS_DEFECTO).filter(k => COLS_PRESTAMO[k]);
+  // Saldo de capital antes de cada cuota: monto del préstamo menos el capital ya pagado.
+  let saldoCap = num(p.montoOriginal) || i.capitalTotal;
+  const tabla = p.tabla.map(c => { const x = Object.assign({}, c, { _saldo: r2(saldoCap) }); saldoCap -= num(c.capital); return x; });
+  const der = k => k === 'fecha' || k === 'estado' ? '' : 'text-align:right;';
+  const filas = tabla.map((c, k) => `<tr style="${k === i.pagadas ? 'font-weight:600' : k < i.pagadas ? 'color:var(--hint)' : ''}"><td>${c.n || k + 1}</td>${cols.map(col => `<td style="${der(col)}padding:3px 2px">${COLS_PRESTAMO[col][1](c, k, i)}</td>`).join('')}</tr>`).join('');
+  const chips = Object.entries(COLS_PRESTAMO).map(([k, [l]]) => `<button type="button" data-a="colPrestamo" data-v="${id}|${k}" class="${cols.includes(k) ? 'on' : ''}">${l}</button>`).join('');
   return `<div class="card">
     <div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><span class="t" style="display:flex;align-items:center">${bancoBadge(p)}${esc(p.nombre)}${p.institucion ? ' · ' + esc(p.institucion) : ''}</span><button class="btn sm" data-a="editPrestamo" data-v="${id}">Editar</button></div>
     ${i.rest ? `<div class="stat warn" style="margin:10px 0"><div class="l">Próxima cuota · ${F.corta(i.fechaTabla)} ${i.fechaTabla.getFullYear()}</div><div class="v">${money(i.cuotaActual)}</div></div>` : `<div class="tip ok" style="margin:10px 0">¡Préstamo pagado por completo!</div>`}
@@ -533,7 +547,9 @@ function tarjetaPrestamoTabla(p, i) {
     <div class="bar"><i class="ok" style="width:${pct}%"></i></div>
     <div class="hint">Cuota ${i.pagadas} de ${i.total} pagadas · capital pagado ${money(i.capitalPagado)} de ${money(i.capitalTotal)} (${Math.round(pct)}%) · terminas en ${F.mesNombre(i.fin)}</div>
     <div class="hint" style="margin-top:2px">En total pagarás ${money(i.totalPagar)}: ${money(i.capitalTotal)} del préstamo + ${money(i.costoTotal)} de intereses y seguro.</div>
-    <details class="info" style="margin-top:10px"><summary>Ver tabla de cuotas (${i.total})</summary><table style="width:100%;font-size:13px;margin-top:6px;border-collapse:collapse"><thead><tr class="hint"><td>#</td><td>Fecha</td><td style="text-align:right">Cuota</td><td></td></tr></thead><tbody>${filas}</tbody></table></details>
+    <details class="info" style="margin-top:10px" ${ui.tablaAbierta === p.id ? 'open' : ''} data-tabla="${id}"><summary>Ver tabla de cuotas (${i.total})</summary>
+      <div class="hint" style="margin:8px 0 4px">Columnas que quieres ver:</div><div class="chips chicos" style="margin-bottom:6px">${chips}</div>
+      <div style="overflow-x:auto"><table style="width:100%;font-size:12px;border-collapse:collapse"><thead><tr class="hint"><td>#</td>${cols.map(col => `<td style="${der(col)}">${COLS_PRESTAMO[col][0]}</td>`).join('')}</tr></thead><tbody>${filas}</tbody></table></div></details>
     ${i.rest ? `<div style="margin-top:10px"><button class="btn sm pri" data-a="pagar" data-v="p:${id}">Registrar pago de cuota</button></div>` : ''}
   </div>`;
 }
@@ -1442,6 +1458,13 @@ const ACC = {
   verMov: v => verMov(v),
   verVenta: v => verVenta(v),
   importarPrestamo: () => $('#archivoPrestamo').click(),
+  colPrestamo: v => {
+    const [pid, col] = v.split('|'), p = D().prestamos.find(x => x.id === pid); if (!p) return;
+    let cols = (Array.isArray(p.columnas) && p.columnas.length ? p.columnas : COLS_DEFECTO).slice();
+    cols = cols.includes(col) ? cols.filter(x => x !== col) : Object.keys(COLS_PRESTAMO).filter(k => cols.includes(k) || k === col);
+    if (!cols.length) { aviso('Deja al menos una columna'); return; }
+    p.columnas = cols; ui.tablaAbierta = pid; Datos.guardar(); render();
+  },
   guardarTablaPrestamo: () => {
     if (!tablaPendiente) return;
     try { const p = importarTablaPrestamo(tablaPendiente); tablaPendiente = null; cerrar(); render(); aviso(`Préstamo guardado: ${p.tabla.length} cuotas`); }
