@@ -13,10 +13,22 @@ const num = v => {
   const n = parseFloat(s); return isFinite(n) ? n : 0;
 };
 const r2 = n => Math.round(n * 100) / 100;
-const money = n => (n < -0.004 ? '-' : '') + '$' + Math.abs(r2(n)).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+// Con el ojo del Inicio cerrado, los montos de esa pantalla se ven como puntos.
+let montosOcultos = false;
+const money = n => montosOcultos ? '$ ••••' : (n < -0.004 ? '-' : '') + '$' + Math.abs(r2(n)).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const sum = (arr, f) => arr.reduce((s, x) => s + f(x), 0);
 
 const ICON = {
+  ojo: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+  ojoNo: '<path d="M4 4l16 16"/><path d="M10 5.2A9.8 9.8 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 4M6.2 7.2A16.500 16.500 0 0 0 2 12s3.500 7 10 7a9.600 9.600 0 0 0 4-.9"/><path d="M9.900 9.900a3 3 0 0 0 4.200 4.200"/>',
+  tijera: '<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M8.500 8l11.500 10M8.500 16L20 6"/>',
+  tv: '<rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8 21h8M10 8.500v5l4-2.500z"/>',
+  ia: '<path d="M11 4l1.800 5.200L18 11l-5.200 1.800L11 18l-1.800-5.200L4 11l5.200-1.800z"/><path d="M19 16v5M16.500 18.500h5"/>',
+  musica: '<path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/>',
+  nube: '<path d="M7 18a4.500 4.500 0 0 1-.5-9A6 6 0 0 1 18 10a4 4 0 0 1 0 8z"/>',
+  celular: '<rect x="7" y="2.500" width="10" height="19" rx="2"/><path d="M11 18.500h2"/>',
+  juego: '<rect x="2" y="7" width="20" height="11" rx="5"/><path d="M7 10.500v4M5 12.500h4M15.500 11.500h.01M18 13.500h.01"/>',
+  repetir: '<path d="M4 11a8 8 0 0 1 14-4l2 2M20 4v5h-5M20 13a8 8 0 0 1-14 4l-2-2M4 20v-5h5"/>',
   home: '<path d="M3 11l9-8 9 8M5 10v10h14V10"/>',
   list: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
   card: '<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/>',
@@ -172,7 +184,7 @@ function historialPatrimonio(n = 6) {
   }
   return out;
 }
-const corto = v => { const a = Math.abs(v), s = v < 0 ? '-$' : '$'; return a >= 1e6 ? s + (a / 1e6).toFixed(1) + 'M' : a >= 1e4 ? s + Math.round(a / 1e3) + 'k' : s + Math.round(a); };
+const corto = v => { if (montosOcultos) return ''; const a = Math.abs(v), s = v < 0 ? '-$' : '$'; return a >= 1e6 ? s + (a / 1e6).toFixed(1) + 'M' : a >= 1e4 ? s + Math.round(a / 1e3) + 'k' : s + Math.round(a); };
 function miniBarras(datos, fmt = corto) {
   const max = Math.max(...datos.map(d => Math.abs(d.valor)), 1);
   return `<div class="mini">${datos.map(d => `<div title="${esc(money(d.valor))}"><span>${d.valor ? fmt(d.valor) : ''}</span><i class="${d.valor < 0 ? 'neg' : ''}" style="height:${Math.abs(d.valor) / max * 60}px"></i><span>${d.mes}</span></div>`).join('')}</div>`;
@@ -261,7 +273,7 @@ function vencimientos(dias) {
     const pv = pagoVencido(c, h);
     if (pv) ev.push({ fecha: pv.fecha, tipo: 'pago', nombre: c.nombre, monto: pagoDelMes(c), vencida: pv.vencida, cardId: c.id, corte: pv.corte });
     else if (i.pago <= lim) ev.push({ fecha: i.pago, tipo: 'pago', nombre: c.nombre, monto: cicloPagado(c, i) ? 0 : pagoDelMes(c), cardId: c.id, corte: i.cortePago });
-    if (i.proxCorte <= lim) ev.push({ fecha: i.proxCorte, tipo: 'corte', nombre: c.nombre });
+    if (i.proxCorte <= lim) ev.push({ fecha: i.proxCorte, tipo: 'corte', nombre: c.nombre, cardId: c.id });
   }
   for (const p of D().prestamos) {
     const pi = prestamoInfo(p);
@@ -394,7 +406,8 @@ const ui = {
   esp: localStorage.getItem('fin-esp') || 'personal',
   vista: { personal: 'inicio', negocio: 'resumen', inversiones: 'lista' },
   invSel: null,
-  periodo: localStorage.getItem('fin-periodo') || 'semana'
+  periodo: localStorage.getItem('fin-periodo') || 'semana',
+  ojoCerrado: localStorage.getItem('fin-ojo') === '1'
 };
 const NAV = {
   personal: [['inicio', 'Inicio', 'home'], ['movs', 'Movimientos', 'list'], ['+'], ['tarjetas', 'Cuentas', 'card'], ['deudas', 'Deudas', 'debt']],
@@ -406,25 +419,44 @@ function render() {
   const esp = ui.esp, v = ui.vista[esp];
   const head = `<div class="top"><h1>Mis finanzas</h1><button class="x" data-a="vista" data-v="ajustes" aria-label="Ajustes" style="display:flex;align-items:center;justify-content:center;padding:6px">${ico('gear')}</button></div>
     <div class="espacios">${[['personal', 'Personal', 'home'], ['negocio', 'Negocio', 'box'], ['inversiones', 'Inversiones', 'seed']].map(([k, l, i]) => `<button data-a="esp" data-v="${k}" class="${esp === k ? 'on' : ''}">${ico(i)}<span>${l}</span></button>`).join('')}</div>`;
-  const body = (VISTAS[esp][v] || VISTAS.comun[v] || VISTAS[esp][NAV[esp][0][0]])();
+  montosOcultos = ui.ojoCerrado && esp === 'personal' && v === 'inicio';
+  let body;
+  try { body = (VISTAS[esp][v] || VISTAS.comun[v] || VISTAS[esp][NAV[esp][0][0]])(); } finally { montosOcultos = false; }
   const nav = `<nav class="tabs"><div class="in">${NAV[esp].map(n => n[0] === '+' ? `<button class="fab" data-a="nuevo" aria-label="Registrar">${ico('plus')}</button>` : `<button data-a="vista" data-v="${n[0]}" class="${v === n[0] ? 'on' : ''}">${ico(n[2])}<span>${n[1]}</span></button>`).join('')}</div></nav>`;
   $('#app').innerHTML = head + body + nav;
 }
 
 // ===================== Vistas: Personal =====================
+// Ícono de cada aviso: color del banco en tarjetas y préstamos; en suscripciones, según el tipo (por el nombre).
+const TIPO_SUB = [
+  [/chatgpt|openai|claude|gemini|copilot|midjourney|perplexity|\bgrok\b|\bcursor\b|\bia\b/, 'ia', '#7c3aed'],
+  [/spotify|music|deezer|tidal/, 'musica', '#15803d'],
+  [/xbox|playstation|\bps ?plus|nintendo|steam|\bgame/, 'juego', '#4338ca'],
+  [/icloud|google one|\bdrive\b|dropbox|onedrive|microsoft|office|canva|adobe/, 'nube', '#0369a1'],
+  [/claro|movistar|\bcnt\b|tuenti|internet|celular|telefon|netlife|xtrim/, 'celular', '#0f766e'],
+  [/netflix|disney|\bhbo\b|\bmax\b|prime|\bdgo\b|directv|youtube|crunchyroll|paramount|\bvix\b|\btv\b|streaming|\bstar\b|cine/, 'tv', '#be123c']
+];
+function iconoEvento(e) {
+  const pinta = (n, bg, fg) => `<span class="icoev" style="background:${bg};color:${fg}" aria-hidden="true">${ico(n)}</span>`;
+  if (e.tipo === 'sub') { const s = TIPO_SUB.find(([re]) => re.test(sinTildes(e.nombre))); return s ? pinta(s[1], s[2], '#fff') : pinta('repetir', '#64748b', '#fff'); }
+  const de = e.tipo === 'prestamo' ? D().prestamos.find(p => p.id === e.prestamoId) : cuenta(e.cardId);
+  const [bg, fg] = BANCO_COLOR[de?.institucion] || ['#8a909b', '#fff'];
+  return pinta(e.tipo === 'corte' ? 'tijera' : e.tipo === 'prestamo' ? 'debt' : 'card', bg, fg);
+}
 function rowEvento(e) {
+  const izq = t => `<div class="evento">${iconoEvento(e)}<div style="min-width:0">${t}</div></div>`;
   const d = F.diff(F.hoy(), e.fecha), u = urgencia(e);
   if (e.tipo === 'corte') {
-    return `<div class="row ${u}"><div><div class="t">Corte · ${esc(e.nombre)}</div><div class="d">${F.corta(e.fecha)}${d === 0 ? ' · desde hoy, mejor no uses esta tarjeta' : ''}</div></div><div class="r"><span class="pill ${u || 'info'}">${cuando(d)}</span></div></div>`;
+    return `<div class="row ${u}">${izq(`<div class="t">${esc(e.nombre)}</div><div class="d">Corte · ${F.corta(e.fecha)}${d === 0 ? ' · desde hoy, mejor no uses esta tarjeta' : ''}</div>`)}<div class="r"><span class="pill ${u || 'info'}">${cuando(d)}</span></div></div>`;
   }
   if (e.tipo === 'sub') {
-    return `<div class="row"><div><div class="t">${esc(e.nombre)}</div><div class="d">Suscripción · se cobra ${F.corta(e.fecha)}${e.medio ? ' con ' + esc(e.medio) : ''}</div><button class="btn sm" style="margin-top:6px" data-a="cobrarSub" data-v="${esc(e.id)}">Ya se cobró</button></div><div class="r"><b>${money(e.monto)}</b><div class="d">${cuando(d)}</div></div></div>`;
+    return `<div class="row">${izq(`<div class="t">${esc(e.nombre)}</div><div class="d">Suscripción · se cobra ${F.corta(e.fecha)}${e.medio ? ' con ' + esc(e.medio) : ''}</div><button class="btn sm" style="margin-top:6px" data-a="cobrarSub" data-v="${esc(e.id)}">Ya se cobró</button>`)}<div class="r"><b>${money(e.monto)}</b><div class="d">${cuando(d)}</div></div></div>`;
   }
   const pagarHasta = F.sumarDias(e.fecha, -2);
   const sub = e.vencida ? `Venció el ${F.corta(e.fecha)}` : e.tipo === 'prestamo' ? `Cuota · ${F.corta(e.fecha)}` : `Pago máximo ${F.corta(e.fecha)}${e.monto > 0 && d > 2 ? ' · paga hasta el ' + F.corta(pagarHasta) : ''}`;
   const pill = u === 'bad' ? ' <span class="pill bad">Vencida</span>' : u === 'naranja' ? ' <span class="pill naranja">Por vencer</span>' : '';
   const botones = u ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px"><button class="btn sm" data-a="pagar" data-v="${e.cardId ? 'c:' + esc(e.cardId) : 'p:' + esc(e.prestamoId)}">Registrar pago</button>${e.cardId ? `<button class="btn sm" data-a="yaPague" data-v="${esc(e.cardId)}|${F.iso(e.corte)}">Ya la pagué</button>` : ''}</div>` : '';
-  return `<div class="row ${u}"><div><div class="t">${esc(e.nombre)}${pill}</div><div class="d">${sub}</div>${botones}</div><div class="r"><b>${e.monto > 0 ? money(e.monto) : 'Nada por pagar'}</b><div class="d ${u === 'bad' ? 'neg' : u === 'naranja' ? 'ntxt' : ''}">${cuando(d)}</div></div></div>`;
+  return `<div class="row ${u}">${izq(`<div class="t">${esc(e.nombre)}${pill}</div><div class="d">${sub}</div>${botones}`)}<div class="r"><b>${e.monto > 0 ? money(e.monto) : 'Nada por pagar'}</b><div class="d ${u === 'bad' ? 'neg' : u === 'naranja' ? 'ntxt' : ''}">${cuando(d)}</div></div></div>`;
 }
 function rowMeta(m) {
   const a = ahorrado(m), obj = num(m.objetivo), pct = obj > 0 ? Math.min(100, a / obj * 100) : 0;
@@ -444,7 +476,7 @@ function vPInicio() {
   rp.ant = ant;
   let h = '';
   if (D().cuentas.length <= 2 && !D().movimientos.length) h += `<div class="tip">Primer paso: registra tu punto de partida. Agrega tus tarjetas, cuentas y billeteras con su saldo o deuda de hoy. <div style="margin-top:8px"><button class="btn sm" data-a="vista" data-v="tarjetas">Ir a Cuentas</button></div></div>`;
-  h += `<div class="hero"><div class="sub">Dinero disponible</div><div class="big">${money(r.disponible)}</div><div class="hint">Efectivo, cuentas y otros medios de pago personales</div></div>`;
+  h += `<div class="hero"><div class="sub" style="display:flex;justify-content:space-between;align-items:center">Dinero disponible<button class="x" data-a="ojo" aria-label="${ui.ojoCerrado ? 'Mostrar montos' : 'Ocultar montos'}">${ico(ui.ojoCerrado ? 'ojoNo' : 'ojo')}</button></div><div class="big">${money(r.disponible)}</div><div class="hint">Efectivo, cuentas y otros medios de pago personales</div></div>`;
   h += `<div class="seg" style="margin:4px 0 6px">${[['semana', 'Semana'], ['mes', 'Mes'], ['3meses', '3 meses'], ['anio', 'Año']].map(([k, l]) => `<button style="flex:1" data-a="periodo" data-v="${k}" class="${ui.periodo === k ? 'on' : ''}">${l}</button>`).join('')}</div><p class="sub" style="margin-bottom:8px">${esc(rp.titulo)}</p>`;
   h += `<div class="grid3"><div class="stat ok"><div class="l">Ingresos</div><div class="v">${money(rp.ingresos)}</div>${cmpTxt(rp.ingresos, ant.ingresos, false)}</div><div class="stat bad"><div class="l">Gastos</div><div class="v">${money(rp.gastos)}</div>${cmpTxt(rp.gastos, ant.gastos, true)}</div><div class="stat"><div class="l">Ahorrado</div><div class="v">${money(rp.ahorro)}</div>${cmpTxt(rp.ahorro, ant.ahorro, false)}</div></div>`;
   // Sábado y domingo: si aún no registras el sueldo de esta semana, un botón de un toque.
@@ -559,12 +591,7 @@ function vTarjetas() {
   const subs = D().suscripciones || [];
   h += `<h2>Suscripciones <button class="btn sm" data-a="nuevaSub">+ Agregar</button></h2>`;
   h += subs.length ? `<div class="stat" style="margin-bottom:8px"><div class="l">Total al mes en suscripciones</div><div class="v">${money(totalSuscripciones())}</div><div class="hint">${money(totalSuscripciones() * 12)} al año</div></div>` + subs.slice().sort((x, y) => num(x.dia) - num(y.dia)).map(s => `<div class="row click" data-a="editSub" data-v="${esc(s.id)}"><div><div class="t">${esc(s.nombre)}</div><div class="d">Se cobra el ${num(s.dia)} de cada mes · próximo ${F.corta(proximoCobroSub(s))}${cuenta(s.cuentaId) ? ' · ' + esc(cuenta(s.cuentaId).nombre) : ''}</div></div><div class="r"><b>${money(num(s.monto))}</b></div></div>`).join('') : `<div class="empty">Agrega tus streamings y cuentas de IA con lo que cuestan y el día de cobro.</div>`;
-  const firma = firmaCalendario(), guardada = localStorage.getItem('fin-cal-firma');
-  const hayFechas = generarICS().n > 0;
-  const estado = !hayFechas ? '' : !guardada ? `<div class="tip warn" style="margin:10px 0 0">Todavía no has agregado tus fechas al calendario.</div>` : guardada !== firma ? `<div class="tip warn" style="margin:10px 0 0">Cambiaste tarjetas, préstamo o suscripciones. Vuelve a agregar al calendario para que los avisos estén al día.</div>` : `<div class="tip ok" style="margin:10px 0 0">Tu calendario está al día.</div>`;
-  h += D().ajustes.calToken
-    ? `<h2>Alertas</h2><div class="card"><p class="sub">🔔 ${pushActivo() ? 'Las <b>notificaciones de la app</b> están activas en este dispositivo.' : 'Activa las <b>notificaciones de la app</b> en Ajustes para que te avise antes de cada pago.'} El calendario te sirve para ver las fechas, pero no cuentes con que suene.</p><div class="btns" style="margin-top:10px"><button class="btn" data-a="vista" data-v="ajustes">Ver en Ajustes</button></div></div>`
-    : `<h2>Alertas</h2><div class="card"><p class="sub">Pasa a tu calendario las fechas de corte y de pago de los próximos 12 meses, con avisos 5 y 2 días antes del pago, el mismo día del corte y 2 días antes de cada suscripción.</p>${estado}<div class="btns" style="margin-top:10px"><button class="btn pri" data-a="calendario">Agregar al calendario</button></div><p class="hint" style="margin-top:8px">Mejor aún: en ⚙️ Ajustes → "Calendario automático" tu iPhone se suscribe una vez y se actualiza solo.</p></div>`;
+  if (Nube.usuario && !pushActivo()) h += `<h2>Alertas</h2><div class="card"><p class="sub">🔔 Activa las <b>notificaciones de la app</b> para que te avise antes de cada pago.</p><div class="btns" style="margin-top:10px"><button class="btn pri" data-a="vista" data-v="ajustes">Ir a Ajustes</button></div></div>`;
   return h;
 }
 // Préstamo con tabla de cuotas: lo importante arriba (próxima cuota, avance, cuánto falta) y la tabla completa plegada.
@@ -838,15 +865,10 @@ function vAjustes() {
   <div class="card"><div class="t">Tu cuenta</div><div class="d">${Nube.usuario ? esc(Nube.usuario.email) : 'Sin sesión'}</div><p class="sub" id="estadoNube" style="margin-top:8px">${textoEstadoNube()}</p>
   ${Nube.usuario ? `<div class="btns" style="margin-top:10px"><button class="btn" data-a="subirNube">Guardar en la nube ahora</button><button class="btn danger" data-a="cerrarSesion">Cerrar sesión</button></div>` : ''}</div>
   <div class="card"><div class="t">Notificaciones de la app</div>${htmlPush()}</div>
-  <div class="card"><div class="t">Calendario automático</div>${a.calToken
-    ? `<p class="d">Tu calendario privado está listo. Suscríbete una sola vez y se actualizará solo con tus cortes, pagos, cuotas y suscripciones.</p>
-       <div class="btns" style="margin-top:10px"><a class="btn pri" style="text-align:center;text-decoration:none" href="${esc(urlCalendario(a.calToken, true))}">Suscribirme (en el iPhone)</a><button class="btn" data-a="copiarCal">Copiar enlace</button></div>
-       <p class="hint" style="margin-top:8px">Es privado: no lo compartas. Si alguien lo tiene, toca <button class="back" data-a="crearCal" style="display:inline;margin:0">crear un enlace nuevo</button> y suscríbete otra vez.</p>`
-    : `<p class="d">Tu iPhone se suscribe una vez y las fechas aparecen solas, sin descargar nada.</p><div style="margin-top:10px"><button class="btn pri" data-a="crearCal">Crear mi calendario</button></div>`}</div>
   <div class="card click" data-a="editTelegram" style="cursor:pointer"><div class="t">Telegram</div><div class="d">${a.telegramChatId ? `✅ Conectado a tu bot de Telegram (número ${esc(a.telegramChatId)})` : 'Sin conectar. Toca para conectar tu bot de Telegram.'}</div></div>
   <div class="card click" data-a="editAjustes" style="cursor:pointer"><div class="t">Sueldo, repartos y ahorro</div><div class="d">Sueldo: ${money(num(a.sueldo ?? 100))} semanales · Mano de obra: ${num(a.pctEquiposServicio)}% al fondo de equipos · Productos: ${num(a.pctCrecerProductos)}% de la ganancia para crecer · Ahorro semanal: ${money(num(a.ahorroSemanal))}</div></div>
-  <h2>Exportar y alertas</h2>
-  <div class="btns" style="margin-bottom:8px"><button class="btn" data-a="excel">Exportar a Excel</button><button class="btn" data-a="calendario">Agregar al calendario</button></div>
+  <h2>Exportar</h2>
+  <div class="btns" style="margin-bottom:8px"><button class="btn" data-a="excel">Exportar a Excel</button></div>
   <h2>Respaldo</h2>
   <div class="card"><p class="sub">Tus datos se guardan en la nube automáticamente. Igual puedes descargar una copia en archivo, por si acaso.</p>
   <div class="btns" style="margin-top:10px"><button class="btn" data-a="respaldo">Descargar copia</button><button class="btn" data-a="restaurar">Restaurar copia</button></div>
@@ -1389,8 +1411,6 @@ function formMeta(id, espacio) {
     eliminar: mt && !['fondo-emergencia', 'fondo-equipos'].includes(mt.id) ? () => { if (D().movimientos.some(m => m.metaId === mt.id)) return 'Esta meta tiene ahorros registrados. Elimina primero esos movimientos.'; D().metas = D().metas.filter(x => x.id !== mt.id); return null; } : null
   });
 }
-// Enlace privado del calendario (lo sirve la función del bot en Supabase).
-const urlCalendario = (tok, webcal) => `${webcal ? 'webcal' : 'https'}://mlyzgiqqfwpajsiuaija.supabase.co/functions/v1/telegram?cal=${tok}`;
 function formTelegram() {
   formEntidad({
     titulo: 'Conectar Telegram', vals: { chat: D().ajustes.telegramChatId || '' }, ok: 'Telegram guardado',
@@ -1461,7 +1481,7 @@ function verMov(id) {
   abrir(md);
 }
 
-// ===================== Exportar, calendario y respaldo =====================
+// ===================== Exportar y respaldo =====================
 function descargar(nombre, contenido, tipo) {
   const url = URL.createObjectURL(new Blob([contenido], { type: tipo }));
   const a = document.createElement('a'); a.href = url; a.download = nombre; document.body.appendChild(a); a.click(); a.remove();
@@ -1492,71 +1512,6 @@ async function exportarExcel() {
     aviso('Sin internet: se descargó en formato CSV');
   }
 }
-function generarICS() {
-  const L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Mis finanzas//ES', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', 'X-WR-CALNAME:Mis finanzas'];
-  const stamp = new Date().toISOString().replace(/[-:]/g, '').slice(0, 15) + 'Z';
-  const d8 = d => F.iso(d).replace(/-/g, '');
-  const txt = s => String(s).replace(/[\\;,]/g, c => '\\' + c).replace(/\n/g, '\\n');
-  const alarma = (trig, desc) => ['BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${txt(desc)}`, `TRIGGER:${trig}`, 'END:VALARM'];
-  let n = 0;
-  const evento = (uid, fecha, titulo, desc, alarmas) => {
-    n++;
-    L.push('BEGIN:VEVENT', `UID:${uid}@mis-finanzas`, `DTSTAMP:${stamp}`, `DTSTART;VALUE=DATE:${d8(fecha)}`, `DTEND;VALUE=DATE:${d8(F.sumarDias(fecha, 1))}`, `SUMMARY:${txt(titulo)}`, `DESCRIPTION:${txt(desc)}`, 'TRANSP:TRANSPARENT');
-    alarmas.forEach(a => L.push(...a));
-    L.push('END:VEVENT');
-  };
-  // Las alarmas son relativas a las 00:00 del día del evento: PT8H = 8:00 del mismo día; -P4DT16H = 8:00 de 5 días antes.
-  for (const c of tarjetasCredito()) {
-    if (!c.corteDia) continue;
-    for (const ci of F.ciclos(c, 12)) {
-      if (ci.corte) evento(`corte-${c.id}-${d8(ci.corte)}`, ci.corte, `Corte: ${c.nombre}`, 'Hoy es la fecha de corte. Desde hoy, lo que compres con esta tarjeta pasa al siguiente ciclo.', [alarma('PT8H', `Hoy es el corte de ${c.nombre}`)]);
-      evento(`pago-${c.id}-${d8(ci.pago)}`, ci.pago, `Pago máximo: ${c.nombre}`, 'Fecha máxima de pago. Paga 2 días antes para que se procese a tiempo.', [alarma('-P4DT16H', `${c.nombre}: el pago máximo es en 5 días`), alarma('-P1DT16H', `${c.nombre}: paga hoy (vence en 2 días)`)]);
-    }
-  }
-  const h = F.hoy();
-  for (const p of D().prestamos) {
-    const i = prestamoInfo(p);
-    if (i.tabla) { // cuotas exactas de la tabla, desde la próxima sin pagar
-      p.tabla.slice(i.pagadas, i.pagadas + 12).forEach(c => {
-        const d = F.habilAnterior(F.parse(c.fecha));
-        evento(`prestamo-${p.id}-${d8(d)}`, d, `Cuota ${c.n || ''}: ${p.nombre} (${money(num(c.cuota))})`, 'Pago de la cuota del préstamo.', [alarma('-P4DT16H', `${p.nombre}: la cuota de ${money(num(c.cuota))} vence en 5 días`), alarma('-P1DT16H', `${p.nombre}: paga hoy (vence en 2 días)`)]);
-      });
-      continue;
-    }
-    if (!i.rest || !p.diaPago) continue;
-    let y = h.getFullYear(), mo = h.getMonth();
-    if (F.habilAnterior(F.fechaDia(y, mo, p.diaPago)) < h) mo++;
-    for (let k = 0; k < Math.min(i.rest, 12); k++) {
-      const d = F.habilAnterior(F.fechaDia(y, mo + k, p.diaPago));
-      evento(`prestamo-${p.id}-${d8(d)}`, d, `Cuota: ${p.nombre} (${money(num(p.cuota))})`, 'Pago de la cuota del préstamo.', [alarma('-P4DT16H', `${p.nombre}: la cuota vence en 5 días`), alarma('-P1DT16H', `${p.nombre}: paga hoy (vence en 2 días)`)]);
-    }
-  }
-  for (const s of D().suscripciones || []) {
-    for (let k = 0; k < 12; k++) {
-      const d = F.fechaDia(h.getFullYear(), h.getMonth() + k, s.dia);
-      if (d < h) continue;
-      evento(`sub-${s.id}-${d8(d)}`, d, `Suscripción: ${s.nombre} (${money(num(s.monto))})`, 'Cobro de tu suscripción. Si ya no la usas, cancélala antes de este día.', [alarma('-P1DT16H', `${s.nombre}: se cobra en 2 días`)]);
-    }
-  }
-  L.push('END:VCALENDAR');
-  return { ics: L.join('\r\n'), n };
-}
-// Huella de los datos que generan fechas: si cambia, hay que volver a pasar las alertas al calendario.
-function firmaCalendario() {
-  return JSON.stringify([
-    tarjetasCredito().map(c => [c.id, c.nombre, c.corteDia, c.pagoTipo, c.pagoDia, c.pagoDias]),
-    D().prestamos.map(p => [p.id, p.nombre, p.cuota, p.diaPago, p.totalCuotas, p.cuotasPagadasInicial, p.tabla ? p.tabla.length : 0]),
-    (D().suscripciones || []).map(s => [s.id, s.nombre, s.monto, s.dia])
-  ]);
-}
-function exportarCalendario() {
-  const { ics, n } = generarICS();
-  if (!n) { aviso('Primero agrega tarjetas con su día de corte, un préstamo o una suscripción'); return; }
-  descargar('mis-finanzas-alertas.ics', ics, 'text/calendar;charset=utf-8');
-  localStorage.setItem('fin-cal-firma', firmaCalendario()); render();
-  aviso(`${n} fechas listas para tu calendario`);
-}
-
 // ===================== Acciones =====================
 // Confirmación dentro de la app (algunos navegadores bloquean las ventanas de confirmación):
 // el primer toque cambia el botón a "¿Seguro?…"; el segundo, dentro de 4 segundos, confirma.
@@ -1602,6 +1557,7 @@ const ACC = {
     const [id, corte] = v.split('|'), c = cuenta(id); if (!c) return;
     c.pagadoCiclo = corte; Datos.guardar(); render(); aviso('Listo, marcada como pagada');
   },
+  ojo: () => { ui.ojoCerrado = !ui.ojoCerrado; localStorage.setItem('fin-ojo', ui.ojoCerrado ? '1' : ''); render(); },
   activarPush: () => activarPush(), probarPush: () => probarPush(), quitarPush: () => quitarPush(),
   ordenar: v => { ui.ordenar = ui.ordenar === v ? null : v; render(); },
   moverCuenta: v => {
@@ -1660,18 +1616,7 @@ const ACC = {
   editInv: v => formInversion(v), nuevaInv: () => formInversion(null),
   editAjustes: () => formAjustes(),
   editTelegram: () => formTelegram(),
-  crearCal: (v, b) => {
-    if (D().ajustes.calToken && !pedirSegundoToque(b, 'El enlace anterior dejará de servir. Toca otra vez')) return;
-    const bytes = new Uint8Array(24); crypto.getRandomValues(bytes);
-    D().ajustes.calToken = [...bytes].map(x => x.toString(16).padStart(2, '0')).join('');
-    Datos.guardar(); render(); aviso('Calendario listo: ahora toca "Suscribirme"');
-  },
-  copiarCal: () => {
-    const url = urlCalendario(D().ajustes.calToken, false);
-    (navigator.clipboard ? navigator.clipboard.writeText(url) : Promise.reject()).then(() => aviso('Enlace copiado')).catch(() => window.prompt('Copia este enlace:', url));
-  },
   excel: () => exportarExcel(),
-  calendario: () => exportarCalendario(),
   respaldo: () => { descargar(`respaldo-finanzas-${F.iso(F.hoy())}.json`, JSON.stringify(D(), null, 1), 'application/json'); aviso('Copia descargada'); },
   restaurar: () => $('#archivo').click(),
   borrarTodo: (v, b) => {
