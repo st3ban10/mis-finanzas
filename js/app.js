@@ -54,8 +54,8 @@ function saldo(id) {
 }
 const deudaTarjeta = id => Math.max(0, -saldo(id));
 const cuentasDe = (esp, conCredito = true) => D().cuentas.filter(c => c.espacio === esp && (conCredito || c.tipo !== 'credito'));
-// Cuentas donde se lleva saldo (efectivo, débito, ahorros). Las billeteras virtuales son solo medio de pago.
-const cuentasConSaldo = esp => D().cuentas.filter(c => c.espacio === esp && c.tipo !== 'credito' && c.tipo !== 'billetera' && !(c.tipo === 'debito' && c.cuentaVinculadaId));
+// Cuentas donde se lleva saldo (efectivo, débito, ahorros y las billeteras a las que les pusiste saldo).
+const cuentasConSaldo = esp => D().cuentas.filter(c => c.espacio === esp && c.tipo !== 'credito' && (c.tipo !== 'billetera' || c.llevaSaldo) && !(c.tipo === 'debito' && c.cuentaVinculadaId));
 
 // Compras diferidas: cuántas cuotas ya se facturaron (cortes pasados desde la compra) y cuánto falta facturar.
 function diferidoInfo(m, c) {
@@ -69,6 +69,19 @@ function diferidoInfo(m, c) {
 const diferidosDe = c => D().movimientos.filter(m => m.tipo === 'gasto' && m.cuentaId === c.id && num(m.meses) > 1).map(m => ({ m, i: diferidoInfo(m, c) })).filter(x => x.i.restantes > 0);
 // Lo que toca pagar en este ciclo: la deuda menos las cuotas diferidas que aún no se facturan.
 const pagoDelMes = c => r2(Math.max(0, deudaTarjeta(c.id) - sum(diferidosDe(c), x => x.i.pendiente)));
+// Pago de tarjeta que ya pasó de fecha y no se ha registrado. "pagadoCiclo" = corte que marcaste como pagado sin anotarlo.
+function pagoVencido(c, h = F.hoy()) {
+  if (!c.corteDia || deudaTarjeta(c.id) <= 0.004) return null;
+  const p = F.pagoPasado(c, h); if (!p || c.pagadoCiclo === F.iso(p.corte)) return null;
+  let deudaCorte = num(c.saldoInicial);
+  for (const m of D().movimientos) {
+    const f = F.parse(m.fecha);
+    if (m.cuentaDestinoId === c.id) { if (f >= p.corte) return null; deudaCorte -= num(m.monto); } // ya pagaste después del corte
+    else if (m.cuentaId === c.id && f <= p.corte) deudaCorte += num(m.monto) + num(m.intereses);
+  }
+  return deudaCorte > 0.004 ? { fecha: p.fecha, corte: p.corte, vencida: h > p.fecha } : null;
+}
+const cicloPagado = (c, i) => !!c.pagadoCiclo && c.pagadoCiclo === F.iso(i.cortePago);
 const tarjetasCredito = () => D().cuentas.filter(c => c.tipo === 'credito');
 const nombreCuenta = c => c ? c.nombre + (c.institucion ? ' · ' + c.institucion : '') : '—';
 
@@ -245,12 +258,14 @@ function vencimientos(dias) {
   for (const c of tarjetasCredito()) {
     if (!c.corteDia) continue;
     const i = F.infoTarjeta(c, h);
-    if (i.pago <= lim) ev.push({ fecha: i.pago, tipo: 'pago', nombre: c.nombre, monto: pagoDelMes(c) });
+    const pv = pagoVencido(c, h);
+    if (pv) ev.push({ fecha: pv.fecha, tipo: 'pago', nombre: c.nombre, monto: pagoDelMes(c), vencida: pv.vencida, cardId: c.id, corte: pv.corte });
+    else if (i.pago <= lim) ev.push({ fecha: i.pago, tipo: 'pago', nombre: c.nombre, monto: cicloPagado(c, i) ? 0 : pagoDelMes(c), cardId: c.id, corte: i.cortePago });
     if (i.proxCorte <= lim) ev.push({ fecha: i.proxCorte, tipo: 'corte', nombre: c.nombre });
   }
   for (const p of D().prestamos) {
     const pi = prestamoInfo(p);
-    if (pi.proximo && pi.proximo <= lim) ev.push({ fecha: pi.proximo, tipo: 'prestamo', nombre: p.nombre, monto: pi.cuotaActual });
+    if (pi.proximo && pi.proximo <= lim) ev.push({ fecha: pi.proximo, tipo: 'prestamo', nombre: p.nombre, monto: pi.cuotaActual, prestamoId: p.id, vencida: !!pi.fechaTabla && pi.fechaTabla < h });
   }
   for (const s of D().suscripciones || []) {
     const d = proximoCobroSub(s, h);
@@ -262,9 +277,9 @@ function urgencia(e) {
   const d = F.diff(F.hoy(), e.fecha);
   if (e.tipo === 'corte') return d === 0 ? 'warn' : '';
   if (!(e.monto > 0)) return '';
-  return d <= 2 ? 'bad' : d <= 5 ? 'warn' : '';
+  return e.vencida ? 'bad' : d <= 5 ? 'naranja' : '';
 }
-const cuando = d => d === 0 ? 'hoy' : d === 1 ? 'mañana' : `en ${d} días`;
+const cuando = d => d < 0 ? `hace ${-d} día${d === -1 ? '' : 's'}` : d === 0 ? 'hoy' : d === 1 ? 'mañana' : `en ${d} días`;
 
 // Tarjetas ordenadas de mejor a peor para comprar hoy: más días hasta pagar primero; si empatan, la de más cupo libre.
 // Las que no tienen cupo libre van al final.
@@ -406,8 +421,10 @@ function rowEvento(e) {
     return `<div class="row"><div><div class="t">${esc(e.nombre)}</div><div class="d">Suscripción · se cobra ${F.corta(e.fecha)}${e.medio ? ' con ' + esc(e.medio) : ''}</div><button class="btn sm" style="margin-top:6px" data-a="cobrarSub" data-v="${esc(e.id)}">Ya se cobró</button></div><div class="r"><b>${money(e.monto)}</b><div class="d">${cuando(d)}</div></div></div>`;
   }
   const pagarHasta = F.sumarDias(e.fecha, -2);
-  const sub = e.tipo === 'prestamo' ? `Cuota · ${F.corta(e.fecha)}` : `Pago máximo ${F.corta(e.fecha)}${e.monto > 0 && d > 2 ? ' · paga hasta el ' + F.corta(pagarHasta) : ''}`;
-  return `<div class="row ${u}"><div><div class="t">${esc(e.nombre)}</div><div class="d">${sub}</div></div><div class="r"><b>${e.monto > 0 ? money(e.monto) : 'Nada por pagar'}</b><div class="d ${u === 'bad' ? 'neg' : u === 'warn' ? 'wtxt' : ''}">${cuando(d)}</div></div></div>`;
+  const sub = e.vencida ? `Venció el ${F.corta(e.fecha)}` : e.tipo === 'prestamo' ? `Cuota · ${F.corta(e.fecha)}` : `Pago máximo ${F.corta(e.fecha)}${e.monto > 0 && d > 2 ? ' · paga hasta el ' + F.corta(pagarHasta) : ''}`;
+  const pill = u === 'bad' ? ' <span class="pill bad">Vencida</span>' : u === 'naranja' ? ' <span class="pill naranja">Por vencer</span>' : '';
+  const botones = u ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px"><button class="btn sm" data-a="pagar" data-v="${e.cardId ? 'c:' + esc(e.cardId) : 'p:' + esc(e.prestamoId)}">Registrar pago</button>${e.cardId ? `<button class="btn sm" data-a="yaPague" data-v="${esc(e.cardId)}|${F.iso(e.corte)}">Ya la pagué</button>` : ''}</div>` : '';
+  return `<div class="row ${u}"><div><div class="t">${esc(e.nombre)}${pill}</div><div class="d">${sub}</div>${botones}</div><div class="r"><b>${e.monto > 0 ? money(e.monto) : 'Nada por pagar'}</b><div class="d ${u === 'bad' ? 'neg' : u === 'naranja' ? 'ntxt' : ''}">${cuando(d)}</div></div></div>`;
 }
 function rowMeta(m) {
   const a = ahorrado(m), obj = num(m.objetivo), pct = obj > 0 ? Math.min(100, a / obj * 100) : 0;
@@ -427,7 +444,7 @@ function vPInicio() {
   rp.ant = ant;
   let h = '';
   if (D().cuentas.length <= 2 && !D().movimientos.length) h += `<div class="tip">Primer paso: registra tu punto de partida. Agrega tus tarjetas, cuentas y billeteras con su saldo o deuda de hoy. <div style="margin-top:8px"><button class="btn sm" data-a="vista" data-v="tarjetas">Ir a Cuentas</button></div></div>`;
-  h += `<div class="hero"><div class="sub">Dinero disponible</div><div class="big">${money(r.disponible)}</div><div class="hint">Efectivo, débito y cuentas de ahorro personales</div></div>`;
+  h += `<div class="hero"><div class="sub">Dinero disponible</div><div class="big">${money(r.disponible)}</div><div class="hint">Efectivo, cuentas y otros medios de pago personales</div></div>`;
   h += `<div class="seg" style="margin:4px 0 6px">${[['semana', 'Semana'], ['mes', 'Mes'], ['3meses', '3 meses'], ['anio', 'Año']].map(([k, l]) => `<button style="flex:1" data-a="periodo" data-v="${k}" class="${ui.periodo === k ? 'on' : ''}">${l}</button>`).join('')}</div><p class="sub" style="margin-bottom:8px">${esc(rp.titulo)}</p>`;
   h += `<div class="grid3"><div class="stat ok"><div class="l">Ingresos</div><div class="v">${money(rp.ingresos)}</div>${cmpTxt(rp.ingresos, ant.ingresos, false)}</div><div class="stat bad"><div class="l">Gastos</div><div class="v">${money(rp.gastos)}</div>${cmpTxt(rp.gastos, ant.gastos, true)}</div><div class="stat"><div class="l">Ahorrado</div><div class="v">${money(rp.ahorro)}</div>${cmpTxt(rp.ahorro, ant.ahorro, false)}</div></div>`;
   // Sábado y domingo: si aún no registras el sueldo de esta semana, un botón de un toque.
@@ -513,11 +530,11 @@ function rowTarjeta(c) {
   const deuda = deudaTarjeta(c.id), cupo = num(c.cupo), aPagar = pagoDelMes(c), difs = diferidosDe(c);
   let fechas = '<div class="hint">Configura corte y pago tocando la tarjeta</div>', pill = '';
   if (c.corteDia) {
-    const i = F.infoTarjeta(c), dp = F.diff(F.hoy(), i.pago);
+    const i = F.infoTarjeta(c), dp = F.diff(F.hoy(), i.pago), pv = pagoVencido(c);
     fechas = i.cortePago < F.hoy()
       ? `<div class="d">Cortó: ${F.corta(i.cortePago)} · Pago máx: ${F.corta(i.pago)} · Próximo corte: ${F.corta(i.proxCorte)}</div>`
       : `<div class="d">Corte: ${F.corta(i.proxCorte)} · Pago máx: ${F.corta(i.pago)}</div>`;
-    pill = aPagar <= 0 ? '<span class="pill ok">Sin pago pendiente</span>' : dp <= 2 ? '<span class="pill bad">Pagar ya</span>' : dp <= 5 ? '<span class="pill warn">Pagar pronto</span>' : '<span class="pill ok">Al día</span>';
+    pill = pv && pv.vencida ? '<span class="pill bad">Vencida</span>' : aPagar <= 0 ? '<span class="pill ok">Sin pago pendiente</span>' : pv || dp <= 5 && !cicloPagado(c, i) ? '<span class="pill naranja">Por vencer</span>' : '<span class="pill ok">Al día</span>';
   }
   const pct = cupo > 0 ? Math.min(100, deuda / cupo * 100) : 0;
   const dif = difs.length ? `<div class="hint" style="margin-top:4px">A pagar este mes: <b>${money(aPagar)}</b> · Diferidos por facturar: ${money(sum(difs, x => x.i.pendiente))}</div>` + difs.map(x => `<div class="hint">· ${esc(x.m.categoria || 'Compra')} ${money(num(x.m.monto))}: cuota ${money(x.i.cuota)}, faltan ${x.i.restantes} de ${x.i.meses}</div>`).join('') : '';
@@ -538,7 +555,7 @@ function vTarjetas() {
   if (debs.length) h += `<h3 style="font-size:14px;margin:14px 0 6px;display:flex;justify-content:space-between;align-items:center">Tarjetas de débito <span>${botonOrden('debito', debs.length)}</span></h3>` + debs.map(c => { if (ui.ordenar === 'debito') return filaOrden(c, 'debito'); const v = c.cuentaVinculadaId && cuenta(c.cuentaVinculadaId); return `<div class="row click" data-a="editCuenta" data-v="${esc(c.id)}"><div style="display:flex;align-items:center">${bancoBadge(c)}<div><div class="t">${esc(nombreCuenta(c))}</div><div class="d">${v ? 'Sale de ' + esc(nombreCuenta(v)) : 'Lleva su propio saldo'}</div></div></div><div class="r"><b>${money(saldo(v ? v.id : c.id))}</b></div></div>`; }).join('');
   const bill = otras.filter(c => c.tipo === 'billetera');
   h += `<h2>Otros medios de pago <span>${botonOrden('billetera', bill.length)}<button class="btn sm" data-a="nuevaCuenta" data-v="billetera">+ Agregar</button></span></h2>`;
-  h += bill.length ? bill.map(c => ui.ordenar === 'billetera' ? filaOrden(c, 'billetera') : `<div class="row click" data-a="editCuenta" data-v="${esc(c.id)}"><div style="display:flex;align-items:center">${bancoBadge(c)}<div><div class="t">${esc(nombreCuenta(c))}</div><div class="d">Solo medio de pago</div></div></div></div>`).join('') : `<div class="empty">Por ejemplo Ugly Cash o Binance. Se usan solo para anotar con qué pagaste.</div>`;
+  h += bill.length ? bill.map(c => ui.ordenar === 'billetera' ? filaOrden(c, 'billetera') : `<div class="row click" data-a="editCuenta" data-v="${esc(c.id)}"><div style="display:flex;align-items:center">${bancoBadge(c)}<div><div class="t">${esc(nombreCuenta(c))}</div><div class="d">${c.llevaSaldo ? 'Saldo disponible' : 'Toca para poner tu saldo'}</div></div></div>${c.llevaSaldo ? `<div class="r"><b>${money(saldo(c.id))}</b><div style="margin-top:4px"><button class="btn sm" data-a="recargar" data-v="${esc(c.id)}">Recargar</button></div></div>` : ''}</div>`).join('') : `<div class="empty">Por ejemplo Ugly Cash o Binance. Puedes llevar su saldo.</div>`;
   const subs = D().suscripciones || [];
   h += `<h2>Suscripciones <button class="btn sm" data-a="nuevaSub">+ Agregar</button></h2>`;
   h += subs.length ? `<div class="stat" style="margin-bottom:8px"><div class="l">Total al mes en suscripciones</div><div class="v">${money(totalSuscripciones())}</div><div class="hint">${money(totalSuscripciones() * 12)} al año</div></div>` + subs.slice().sort((x, y) => num(x.dia) - num(y.dia)).map(s => `<div class="row click" data-a="editSub" data-v="${esc(s.id)}"><div><div class="t">${esc(s.nombre)}</div><div class="d">Se cobra el ${num(s.dia)} de cada mes · próximo ${F.corta(proximoCobroSub(s))}${cuenta(s.cuentaId) ? ' · ' + esc(cuenta(s.cuentaId).nombre) : ''}</div></div><div class="r"><b>${money(num(s.monto))}</b></div></div>`).join('') : `<div class="empty">Agrega tus streamings y cuentas de IA con lo que cuestan y el día de cobro.</div>`;
@@ -546,7 +563,7 @@ function vTarjetas() {
   const hayFechas = generarICS().n > 0;
   const estado = !hayFechas ? '' : !guardada ? `<div class="tip warn" style="margin:10px 0 0">Todavía no has agregado tus fechas al calendario.</div>` : guardada !== firma ? `<div class="tip warn" style="margin:10px 0 0">Cambiaste tarjetas, préstamo o suscripciones. Vuelve a agregar al calendario para que los avisos estén al día.</div>` : `<div class="tip ok" style="margin:10px 0 0">Tu calendario está al día.</div>`;
   h += D().ajustes.calToken
-    ? `<h2>Alertas</h2><div class="card"><p class="sub">📅 Tienes el <b>calendario automático</b>: las fechas de corte, pago, cuotas y suscripciones se actualizan solas en tu iPhone (si ya te suscribiste desde Ajustes). Además, el bot de Telegram te avisa a las 8:00, 12:00 y 20:00.</p><div class="btns" style="margin-top:10px"><button class="btn" data-a="vista" data-v="ajustes">Ver en Ajustes</button></div></div>`
+    ? `<h2>Alertas</h2><div class="card"><p class="sub">🔔 ${pushActivo() ? 'Las <b>notificaciones de la app</b> están activas en este dispositivo.' : 'Activa las <b>notificaciones de la app</b> en Ajustes para que te avise antes de cada pago.'} El calendario te sirve para ver las fechas, pero no cuentes con que suene.</p><div class="btns" style="margin-top:10px"><button class="btn" data-a="vista" data-v="ajustes">Ver en Ajustes</button></div></div>`
     : `<h2>Alertas</h2><div class="card"><p class="sub">Pasa a tu calendario las fechas de corte y de pago de los próximos 12 meses, con avisos 5 y 2 días antes del pago, el mismo día del corte y 2 días antes de cada suscripción.</p>${estado}<div class="btns" style="margin-top:10px"><button class="btn pri" data-a="calendario">Agregar al calendario</button></div><p class="hint" style="margin-top:8px">Mejor aún: en ⚙️ Ajustes → "Calendario automático" tu iPhone se suscribe una vez y se actualiza solo.</p></div>`;
   return h;
 }
@@ -768,11 +785,59 @@ function vIDetalle() {
 const vIMovs = () => vMovs();
 
 // ===================== Vista: Ajustes =====================
+// ===== Notificaciones de la app (push): este dispositivo se registra y el servidor le avisa de pagos por vencer. =====
+const URL_FUNCION = 'https://mlyzgiqqfwpajsiuaija.supabase.co/functions/v1/telegram';
+const pushDisponible = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const pushActivo = () => pushDisponible() && Notification.permission === 'granted' && localStorage.getItem('fin-push') === (Nube.usuario && Nube.usuario.id);
+function htmlPush() {
+  if (!Nube.usuario) return '<p class="d">Inicia sesión para activarlas.</p>';
+  if (!pushDisponible()) return '<p class="d">En el iPhone, abre la app desde el <b>ícono de la pantalla de inicio</b> (no desde Safari) y vuelve aquí para activarlas.</p>';
+  if (pushActivo()) return `<p class="d">✅ Activas en este dispositivo. Te avisan 5, 2 y 1 día antes de cada pago, el mismo día, y si se te pasa la fecha.</p><div class="btns" style="margin-top:10px"><button class="btn pri" data-a="probarPush">Enviar una prueba</button><button class="btn" data-a="quitarPush">Desactivar aquí</button></div>`;
+  if (Notification.permission === 'denied') return '<p class="d">Están bloqueadas. Actívalas en los Ajustes de tu teléfono → Notificaciones → Finanzas, y vuelve aquí.</p>';
+  return '<p class="d">Te avisan 5, 2 y 1 día antes de cada pago, el mismo día, y si se te pasa la fecha.</p><div style="margin-top:10px"><button class="btn pri" data-a="activarPush">Activar notificaciones</button></div>';
+}
+const b64aBytes = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - s.length % 4) % 4)), c => c.charCodeAt(0));
+async function activarPush() {
+  try {
+    if (await Notification.requestPermission() !== 'granted') { render(); aviso('No se dio el permiso'); return; }
+    aviso('Activando…');
+    await navigator.serviceWorker.register('sw.js');
+    const reg = await navigator.serviceWorker.ready;
+    const r = await fetch(URL_FUNCION + '?push=clave'); const clave = r.ok ? (await r.text()).trim() : '';
+    if (clave.length < 80) throw new Error('Falta actualizar el servidor');
+    let sub = await reg.pushManager.getSubscription();
+    if (sub) await sub.unsubscribe();
+    sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64aBytes(clave) });
+    const j = sub.toJSON();
+    const { error } = await Nube.cliente.from('push_subs').upsert({ user_id: Nube.usuario.id, endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth });
+    if (error) { await sub.unsubscribe(); throw error; }
+    localStorage.setItem('fin-push', Nube.usuario.id);
+    render(); aviso('Notificaciones activadas');
+  } catch (e) { console.error(e); aviso('No se pudo activar: ' + (e.message || e)); }
+}
+async function probarPush() {
+  try {
+    const { data } = await Nube.cliente.auth.getSession();
+    const r = await fetch(URL_FUNCION, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + data.session.access_token }, body: JSON.stringify({ tarea: 'push-prueba' }) });
+    const x = await r.json().catch(() => ({}));
+    aviso(r.ok && x.enviadas > 0 ? 'Enviada: debe llegarte en unos segundos' : 'No se pudo enviar' + (x.error ? ': ' + x.error : ''));
+  } catch (e) { aviso('No se pudo enviar: ' + (e.message || e)); }
+}
+async function quitarPush(callado) {
+  try {
+    const reg = pushDisponible() && await navigator.serviceWorker.getRegistration(), sub = reg && await reg.pushManager.getSubscription();
+    if (sub) { await Nube.cliente.from('push_subs').delete().eq('endpoint', sub.endpoint); await sub.unsubscribe(); }
+  } catch (e) { console.error(e); }
+  localStorage.removeItem('fin-push');
+  if (callado !== true) { render(); aviso('Notificaciones desactivadas en este dispositivo'); }
+}
+
 function vAjustes() {
   const a = D().ajustes;
   return `<h2 style="margin-top:4px">Ajustes</h2>
   <div class="card"><div class="t">Tu cuenta</div><div class="d">${Nube.usuario ? esc(Nube.usuario.email) : 'Sin sesión'}</div><p class="sub" id="estadoNube" style="margin-top:8px">${textoEstadoNube()}</p>
   ${Nube.usuario ? `<div class="btns" style="margin-top:10px"><button class="btn" data-a="subirNube">Guardar en la nube ahora</button><button class="btn danger" data-a="cerrarSesion">Cerrar sesión</button></div>` : ''}</div>
+  <div class="card"><div class="t">Notificaciones de la app</div>${htmlPush()}</div>
   <div class="card"><div class="t">Calendario automático</div>${a.calToken
     ? `<p class="d">Tu calendario privado está listo. Suscríbete una sola vez y se actualizará solo con tus cortes, pagos, cuotas y suscripciones.</p>
        <div class="btns" style="margin-top:10px"><a class="btn pri" style="text-align:center;text-decoration:none" href="${esc(urlCalendario(a.calToken, true))}">Suscribirme (en el iPhone)</a><button class="btn" data-a="copiarCal">Copiar enlace</button></div>
@@ -818,7 +883,7 @@ const fTxt = (k, l, v, ph = '') => `<label class="f">${l}<input name="${k}" valu
 const fFecha = (k, l, v) => `<label class="f">${l}<input name="${k}" type="date" value="${esc(v ?? '')}"></label>`;
 const fSel = (k, l, opts, v, r = false) => `<label class="f">${l}<select name="${k}" ${r ? 'data-r' : ''}>${opts.map(([val, lab]) => `<option value="${esc(val)}" ${String(val) === String(v ?? '') ? 'selected' : ''}>${esc(lab)}</option>`).join('')}</select></label>`;
 const fChk = (k, l, v) => `<label class="f" style="display:flex;gap:8px;align-items:center;color:var(--text)"><input type="checkbox" name="${k}" ${v ? 'checked' : ''} style="width:auto;margin:0">${l}</label>`;
-const optsCuentas = (lista, conSaldo = true) => lista.map(c => [c.id, nombreCuenta(c) + (conSaldo ? (c.tipo === 'credito' ? ` (debe ${money(deudaTarjeta(c.id))})` : c.tipo === 'billetera' ? '' : ` (${money(saldo(c.cuentaVinculadaId || c.id))})`) : '')]);
+const optsCuentas = (lista, conSaldo = true) => lista.map(c => [c.id, nombreCuenta(c) + (conSaldo ? (c.tipo === 'credito' ? ` (debe ${money(deudaTarjeta(c.id))})` : c.tipo === 'billetera' && !c.llevaSaldo ? '' : ` (${money(saldo(c.cuentaVinculadaId || c.id))})`) : '')]);
 // Opciones de "qué pagaste" dentro de Gasto: tarjetas, préstamos y deudas sin fecha.
 function opcionesPago() {
   return [
@@ -1148,7 +1213,7 @@ function formCuenta(id, tipoInicial) {
       const base = c ? c.tipo : tipoInicial;
       const grupo = ['credito', 'debito'].includes(base) ? ['credito', 'debito'] : base === 'billetera' ? ['billetera'] : ['ahorros', 'flexible', 'corriente', 'efectivo'];
       if (!grupo.includes(v.tipo)) v.tipo = grupo[0];
-      if (v.tipo === 'billetera') return `<input type="hidden" name="tipo" value="billetera"><input type="hidden" name="espacio" value="${esc(v.espacio || 'personal')}">` + fTxt('nombre', 'Nombre', v.nombre, 'Ugly Cash');
+      if (v.tipo === 'billetera') return `<input type="hidden" name="tipo" value="billetera"><input type="hidden" name="espacio" value="${esc(v.espacio || 'personal')}">` + fTxt('nombre', 'Nombre', v.nombre, 'Ugly Cash') + fNum('saldoHoy', 'Saldo que tienes hoy', v.saldoHoy ?? (c?.llevaSaldo ? saldo(c.id) : ''), '0.00') + `<p class="hint" style="margin:-4px 0 10px">Baja con cada gasto y sube con cada recarga. Si lo dejas vacío, se usa solo para anotar con qué pagaste.</p>`;
       let h = fSel('tipo', 'Tipo', grupo.map(t => [t, TIPO_CUENTA[t]]), v.tipo, true) + fTxt('nombre', 'Nombre', v.nombre, v.tipo === 'credito' ? 'Visa' : v.tipo === 'debito' ? 'Débito' : v.tipo === 'efectivo' ? 'Efectivo' : 'Ahorros') + (v.tipo === 'efectivo' ? '' : campoBanco(v));
       h += fSel('espacio', 'Pertenece a', [['personal', 'Personal'], ['negocio', 'Mi negocio']], v.espacio);
       if (v.tipo === 'debito') {
@@ -1187,6 +1252,12 @@ function formCuenta(id, tipoInicial) {
         o.manual = { corte: f.manualCorte || '', pago: f.manualPago || '' };
       }
       if (!c) D().cuentas.push(o);
+      // Billetera: el saldo que escribes es el de hoy, así que los gastos ya anotados no se descuentan otra vez.
+      if (f.tipo === 'billetera') {
+        o.llevaSaldo = String(f.saldoHoy ?? '').trim() !== '';
+        o.saldoInicial = 0;
+        if (o.llevaSaldo) o.saldoInicial = r2(num(f.saldoHoy) - saldo(o.id));
+      }
       return null;
     },
     // Borrar cuenta o tarjeta. Si tiene movimientos, se avisa primero y, si confirmas, se borran con ella.
@@ -1404,7 +1475,7 @@ async function exportarExcel() {
     Monto: num(m.monto), Intereses: num(m.intereses) || '', 'Pagado con': nombreCuenta(cuenta(m.medioId || m.cuentaId)), Cuenta: nombreCuenta(cuenta(m.cuentaId)), 'Cuenta destino': m.cuentaDestinoId ? nombreCuenta(cuenta(m.cuentaDestinoId)) : '',
     Cantidad: m.cantidad || '', Ganancia: m.tipo === 'venta' ? r2(num(m.monto) - num(m.cantidad) * num(m.costoUnit)) : m.tipo === 'servicio' ? r2(num(m.monto) - num(m.materiales)) : '', Nota: m.nota || ''
   }));
-  const cuentas = D().cuentas.map(c => ({ Cuenta: c.nombre, Institución: c.institucion || '', Tipo: TIPO_CUENTA[c.tipo], Espacio: espNom[c.espacio], 'Saldo o deuda': c.tipo === 'credito' ? -deudaTarjeta(c.id) : c.tipo === 'billetera' ? '' : saldo(c.id), Cupo: c.cupo || '', 'Día de corte': c.corteDia || '', 'Día de pago': c.pagoDia || (c.pagoDias ? c.pagoDias + ' días después del corte' : '') }));
+  const cuentas = D().cuentas.map(c => ({ Cuenta: c.nombre, Institución: c.institucion || '', Tipo: TIPO_CUENTA[c.tipo], Espacio: espNom[c.espacio], 'Saldo o deuda': c.tipo === 'credito' ? -deudaTarjeta(c.id) : c.tipo === 'billetera' && !c.llevaSaldo ? '' : saldo(c.id), Cupo: c.cupo || '', 'Día de corte': c.corteDia || '', 'Día de pago': c.pagoDia || (c.pagoDias ? c.pagoDias + ' días después del corte' : '') }));
   const productos = D().productos.map(p => ({ Producto: p.nombre, Costo: num(p.costo), Precio: num(p.precio), Ganancia: r2(num(p.precio) - num(p.costo)), Stock: stock(p) }));
   try {
     if (!window.XLSX) await cargarScript('https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js');
@@ -1525,6 +1596,13 @@ const ACC = {
   verMov: v => verMov(v),
   verVenta: v => verVenta(v),
   importarPrestamo: () => $('#archivoPrestamo').click(),
+  recargar: v => { if (ui.esp !== 'personal') ui.esp = 'personal'; const desde = cuentasConSaldo('personal').find(c => c.id !== v && c.tipo !== 'billetera'); formMov('mover', { cuentaId: desde?.id, cuentaDestinoId: v, nota: 'Recarga' }); },
+  yaPague: (v, b) => {
+    if (!pedirSegundoToque(b, 'Toca otra vez: ya está pagada')) return;
+    const [id, corte] = v.split('|'), c = cuenta(id); if (!c) return;
+    c.pagadoCiclo = corte; Datos.guardar(); render(); aviso('Listo, marcada como pagada');
+  },
+  activarPush: () => activarPush(), probarPush: () => probarPush(), quitarPush: () => quitarPush(),
   ordenar: v => { ui.ordenar = ui.ordenar === v ? null : v; render(); },
   moverCuenta: v => {
     const [id, d] = v.split('|'), arr = D().cuentas, c = arr.find(x => x.id === id); if (!c) return;
@@ -1550,6 +1628,7 @@ const ACC = {
   cerrarSesion: async (v, b) => {
     if (!pedirSegundoToque(b, 'Toca otra vez para cerrar sesión')) return;
     await Nube.subirAhora();
+    await quitarPush(true);
     await Nube.salir();
     Datos.reemplazar(Datos.base(), true); // por privacidad, se borra la copia de este dispositivo; tus datos quedan en la nube
     modoLogin = 'entrar'; vistaLogin('Sesión cerrada. Tus datos siguen guardados en la nube.', true);

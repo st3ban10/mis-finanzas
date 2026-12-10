@@ -48,14 +48,23 @@ const Fechas = (() => {
     if (c >= antesDe) c = corteEn(t, antesDe.getFullYear(), antesDe.getMonth() - 1);
     return c;
   }
-  function pagoDeCorte(t, corte) {
+  // Fecha máxima real (sin mover por fin de semana o feriado).
+  function pagoExacto(t, corte) {
     let p;
     if (t.pagoTipo === 'dias') p = sumarDias(corte, Number(t.pagoDias) || 15);
     else {
       const sig = Number(t.pagoDia) <= corte.getDate() ? 1 : 0;
       p = fechaDia(corte.getFullYear(), corte.getMonth() + sig, t.pagoDia);
     }
-    return habilAnterior(p); // si cae en fin de semana o feriado, avisar con el día hábil anterior
+    return p;
+  }
+  const pagoDeCorte = (t, corte) => habilAnterior(pagoExacto(t, corte)); // si cae en fin de semana o feriado, avisar con el día hábil anterior
+  // Pago del último corte cuya fecha de aviso ya pasó: { corte, fecha } o null si todavía está por venir.
+  function pagoPasado(t, h = hoy()) {
+    const corte = infoTarjeta(t, h).ultCorte, man = t.manual || {};
+    let aviso = pagoDeCorte(t, corte), fecha = pagoExacto(t, corte);
+    if (man.pago) { const mp = parse(man.pago); if (mp > corte && diff(corte, mp) <= 60) aviso = fecha = mp; }
+    return aviso < h ? { corte, fecha } : null;
   }
   function infoTarjeta(t, h = hoy()) {
     const man = t.manual || {};
@@ -91,5 +100,5 @@ const Fechas = (() => {
     return d;
   }
 
-  return { iso, parse, hoy, sumarDias, diff, corta, mesNombre, inicioSemana, inicioMes, fechaDia, habilAnterior, infoTarjeta, ciclos, proximoPagoPrestamo };
+  return { iso, parse, hoy, sumarDias, diff, corta, mesNombre, inicioSemana, inicioMes, fechaDia, habilAnterior, infoTarjeta, pagoPasado, ciclos, proximoPagoPrestamo };
 })();
