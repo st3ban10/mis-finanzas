@@ -79,8 +79,23 @@ function diferidoInfo(m, c) {
   return { meses, cuota, facturadas, restantes: meses - facturadas, pendiente: r2((meses - facturadas) * cuota) };
 }
 const diferidosDe = c => D().movimientos.filter(m => m.tipo === 'gasto' && m.cuentaId === c.id && num(m.meses) > 1).map(m => ({ m, i: diferidoInfo(m, c) })).filter(x => x.i.restantes > 0);
-// Lo que toca pagar en este ciclo: la deuda menos las cuotas diferidas que aún no se facturan.
-const pagoDelMes = c => r2(Math.max(0, deudaTarjeta(c.id) - sum(diferidosDe(c), x => x.i.pendiente)));
+// Diferidos que ya existían antes de usar la app (se cargan en "Actualizar deuda"). No suman deuda: solo dicen qué parte se paga después.
+// deudaBase = { corte, diferidos: [{ nombre, cuota, faltan }], despues }; "faltan" cuenta la cuota facturada en ese corte.
+function infoBase(c) {
+  const b = c.deudaBase; if (!b || !c.corteDia) return { lista: [], pendiente: 0 };
+  const n = F.cortesDesde(c, F.parse(b.corte));
+  const lista = (b.diferidos || []).map(d => ({ nombre: d.nombre, cuota: num(d.cuota), quedan: num(d.faltan) - n })).filter(d => d.quedan > 0);
+  return { lista, pendiente: r2(sum(lista, d => d.cuota * (d.quedan - 1)) + (n === 0 ? num(b.despues) : 0)) };
+}
+// Compras corrientes hechas desde el último corte: se pagan el mes siguiente.
+function comprasTrasCorte(c) {
+  if (!c.corteDia) return 0;
+  const corte = F.corteHecho(c);
+  return r2(sum(D().movimientos.filter(m => m.cuentaId === c.id && !ENTRA.has(m.tipo) && !(m.tipo === 'gasto' && num(m.meses) > 1) && F.parse(m.fecha) >= corte), m => num(m.monto) + num(m.intereses)));
+}
+// Lo que toca pagar en este ciclo: la deuda menos las cuotas que aún no se facturan y menos lo comprado después del corte.
+const pagoExactoMes = c => r2(-saldo(c.id) - sum(diferidosDe(c), x => x.i.pendiente) - infoBase(c).pendiente - comprasTrasCorte(c));
+const pagoDelMes = c => c.corteDia && c.pagadoCiclo === F.iso(F.corteHecho(c)) ? 0 : Math.max(0, pagoExactoMes(c));
 // Pago de tarjeta que ya pasó de fecha y no se ha registrado. "pagadoCiclo" = corte que marcaste como pagado sin anotarlo.
 function pagoVencido(c, h = F.hoy()) {
   if (!c.corteDia || deudaTarjeta(c.id) <= 0.004) return null;
@@ -569,7 +584,8 @@ function rowTarjeta(c) {
     pill = pv && pv.vencida ? '<span class="pill bad">Vencida</span>' : aPagar <= 0 ? '<span class="pill ok">Sin pago pendiente</span>' : pv || dp <= 5 && !cicloPagado(c, i) ? '<span class="pill naranja">Por vencer</span>' : '<span class="pill ok">Al día</span>';
   }
   const pct = cupo > 0 ? Math.min(100, deuda / cupo * 100) : 0;
-  const dif = difs.length ? `<div class="hint" style="margin-top:4px">A pagar este mes: <b>${money(aPagar)}</b> · Diferidos por facturar: ${money(sum(difs, x => x.i.pendiente))}</div>` + difs.map(x => `<div class="hint">· ${esc(x.m.categoria || 'Compra')} ${money(num(x.m.monto))}: cuota ${money(x.i.cuota)}, faltan ${x.i.restantes} de ${x.i.meses}</div>`).join('') : '';
+  const ib = infoBase(c), tras = comprasTrasCorte(c);
+  const dif = c.corteDia && deuda > 0 ? `<div class="hint" style="margin-top:4px">A pagar este mes: <b>${money(aPagar)}</b>${tras ? ` · Para el próximo mes: ${money(tras)}` : ''}</div>` + ib.lista.map(d => ({ ...d, quedan: aPagar > 0 ? d.quedan : d.quedan - 1 })).filter(d => d.quedan > 0).map(d => `<div class="hint">· ${esc(d.nombre)}: cuota ${money(d.cuota)}, faltan ${d.quedan}</div>`).join('') + difs.map(x => `<div class="hint">· ${esc(x.m.categoria || 'Compra')} ${money(num(x.m.monto))}: cuota ${money(x.i.cuota)}, faltan ${x.i.restantes} de ${x.i.meses}</div>`).join('') : '';
   if (ui.ordenar === 'credito') return `<div class="card" style="display:flex;justify-content:space-between;gap:8px;align-items:center"><span class="t" style="display:flex;align-items:center">${bancoBadge(c)}${esc(nombreCuenta(c))}</span>${flechasOrden(c, 'credito')}</div>`;
   return `<div class="card click" data-a="editCuenta" data-v="${esc(c.id)}" style="cursor:pointer"><div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><span class="t" style="display:flex;align-items:center">${bancoBadge(c)}${esc(nombreCuenta(c))}</span>${pill}</div>${fechas}${cupo > 0 ? `<div class="bar"><i class="${pct > 70 ? 'bad' : pct > 40 ? 'warn' : ''}" style="width:${pct}%"></i></div><div class="hint">${money(deuda)} usados de ${money(cupo)} · libre ${money(cupo - deuda)}</div>` : `<div class="hint" style="margin-top:4px">Deuda: ${money(deuda)}</div>`}${dif}</div>`;
 }
@@ -1246,7 +1262,9 @@ function formCuenta(id, tipoInicial) {
         return h;
       }
       if (v.tipo === 'credito') {
-        h += `<div class="two">${fNum('saldoInicial', 'Deuda actual', v.saldoInicial, '0.00')}${fNum('cupo', 'Cupo total', v.cupo, '0.00')}</div>`;
+        // Al editar, la deuda se cambia solo desde "Actualizar deuda" (así no se descuadra con los movimientos).
+        if (c && c.tipo === 'credito') h += `<input type="hidden" name="saldoInicial" value="${esc(v.saldoInicial ?? 0)}"><div class="card" style="padding:10px 12px"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><div><div class="d">Deuda de hoy</div><b>${money(deudaTarjeta(c.id))}</b></div><button type="button" class="btn sm pri" data-a="actualizarDeuda" data-v="${esc(c.id)}">Actualizar deuda</button></div></div>` + fNum('cupo', 'Cupo total', v.cupo, '0.00');
+        else h += `<div class="two">${fNum('saldoInicial', 'Deuda actual', v.saldoInicial, '0.00')}${fNum('cupo', 'Cupo total', v.cupo, '0.00')}</div>`;
         h += fInt('corteDia', 'Día de corte (1 a 31)', v.corteDia, 1, 31);
         h += fSel('pagoTipo', 'La fecha máxima de pago es…', [['fijo', 'Un día fijo del mes'], ['dias', 'Unos días después del corte']], v.pagoTipo, true);
         h += v.pagoTipo === 'dias' ? fInt('pagoDias', 'Días después del corte', v.pagoDias || 15, 1, 60) : fInt('pagoDia', 'Día de pago máximo (1 a 31)', v.pagoDia, 1, 31);
@@ -1315,6 +1333,82 @@ function formSuscripcion(id) {
       return null;
     },
     eliminar: s ? () => { D().suscripciones = D().suscripciones.filter(x => x.id !== s.id); return null; } : null
+  });
+}
+// ===== Actualizar deuda de una tarjeta: cuánto debes hoy y qué parte está diferida =====
+// No toca movimientos: ajusta el punto de partida (saldoInicial) para que la deuda de hoy sea la del banco. Se guarda lo anterior para deshacer.
+const MAX_DIFERIDOS = 12;
+function guardarPrevio(c) {
+  c.deudaPrev = { saldoInicial: num(c.saldoInicial), deudaBase: c.deudaBase || null, pagadoCiclo: c.pagadoCiclo || '' };
+}
+function calcDeuda(c, f) {
+  if (String(f.total ?? '').trim() === '') return { err: 'Escribe cuánto debes hoy en total.' };
+  const total = r2(num(f.total)), lista = [];
+  if (total < 0) return { err: 'La deuda no puede ser negativa.' };
+  for (let i = 0; i < MAX_DIFERIDOS; i++) {
+    const nombre = String(f['d_n_' + i] || '').trim(), cuota = r2(num(f['d_c_' + i])), faltan = Math.round(num(f['d_f_' + i]));
+    if (!nombre && !cuota && !faltan) continue;
+    if (cuota <= 0 || faltan <= 0) return { err: `Completa la cuota y cuántas faltan${nombre ? ' en ' + nombre : ' del diferido ' + (i + 1)}, o deja todo vacío.` };
+    lista.push({ nombre: nombre || 'Diferido', cuota, faltan });
+  }
+  const diferido = r2(sum(lista, d => d.cuota * d.faltan)), app = r2(sum(diferidosDe(c), x => x.i.pendiente));
+  if (diferido + app > total + 1) return { err: `Los diferidos suman ${money(diferido + app)}, más que la deuda total. Revisa los valores. Si las cuotas tienen intereses, la deuda total también debe incluirlos.` };
+  const tras = Math.min(comprasTrasCorte(c), Math.max(0, r2(total - diferido - app)));
+  const corriente = Math.max(0, r2(total - diferido - app - tras));
+  const cuotas = f.pagada ? 0 : r2(sum(lista, d => d.cuota));
+  return { total, lista, diferido, app, tras, corriente, pagar: f.pagada ? 0 : r2(cuotas + corriente) };
+}
+function formDeudaTarjeta(id) {
+  const c = cuenta(id); if (!c) return;
+  if (!c.corteDia) { aviso('Primero pon el día de corte de la tarjeta'); return; }
+  const corte = F.iso(F.corteHecho(c)), b = infoBase(c), pagada = c.pagadoCiclo === corte || (!!c.deudaBase && pagoDelMes(c) === 0);
+  const vals = { total: deudaTarjeta(c.id).toFixed(2), pagada };
+  const previos = b.lista.map(d => ({ ...d, quedan: pagada ? d.quedan - 1 : d.quedan })).filter(d => d.quedan > 0);
+  previos.forEach((d, i) => Object.assign(vals, { ['d_n_' + i]: d.nombre, ['d_c_' + i]: d.cuota.toFixed(2), ['d_f_' + i]: d.quedan }));
+  vals.nDif = Math.max(1, previos.length);
+  formEntidad({
+    titulo: 'Actualizar deuda', vals, ok: 'Deuda actualizada',
+    campos: v => {
+      let h = `<p class="sub" style="margin-bottom:10px">${esc(nombreCuenta(c))}. Usa los valores de hoy de tu banco. No se borra ningún movimiento.</p>` + fNum('total', '1. ¿Cuánto debes hoy en total?', v.total, '0.00') + `<p class="hint" style="margin:-4px 0 10px">Todo lo que debes, también lo diferido. Suele ser el cupo total menos el cupo disponible.</p>`;
+      h += fChk('pagada', 'Ya pagué la cuenta de este mes', v.pagada);
+      h += `<div class="card" style="padding:10px 12px"><div class="t" style="margin-bottom:6px">2. ¿Qué parte está diferida? (opcional)</div>`;
+      for (let i = 0; i < num(v.nDif); i++) h += `<div style="display:grid;grid-template-columns:1.6fr 1.1fr 1fr;gap:6px">${fTxt('d_n_' + i, 'Compra', v['d_n_' + i], '')}${fNum('d_c_' + i, 'Cuota', v['d_c_' + i], '0.00')}${fInt('d_f_' + i, 'Faltan', v['d_f_' + i], 1, 60)}</div>`;
+      h += `<p class="hint" style="margin:-2px 0 8px">En "Faltan" cuenta también la cuota de este mes, si aún no la pagas.</p>` + (num(v.nDif) < MAX_DIFERIDOS ? `<button type="button" class="btn sm" data-a="masDiferido">+ Otro diferido</button>` : '') + `</div>`;
+      const ya = diferidosDe(c);
+      if (ya.length) h += `<p class="hint" style="margin-bottom:10px">Estos ya los anotaste en la app, no los repitas: ${ya.map(x => `${esc(x.m.nota || x.m.categoria || 'Compra')} (${money(x.i.cuota)})`).join(', ')}.</p>`;
+      h += '<div class="calc" id="calc"></div>';
+      if (c.deudaPrev) h += `<button type="button" class="btn sm" style="margin-bottom:10px" data-a="deshacerDeuda" data-v="${esc(c.id)}">Deshacer el último cambio</button>`;
+      return h + `<p class="hint" style="margin-bottom:10px">¿El banco te cobra otro valor este mes? <button type="button" class="btn sm" data-a="corregirMes" data-v="${esc(c.id)}">Corregir el valor del mes</button></p>`;
+    },
+    guardar: f => {
+      const r = calcDeuda(c, f); if (r.err) return r.err;
+      guardarPrevio(c);
+      c.saldoInicial = r2(num(c.saldoInicial) + r.total + saldo(c.id));
+      // Si este mes ya está pagado, las cuotas escritas empiezan en el próximo corte y lo corriente también.
+      c.deudaBase = { corte, diferidos: r.lista.map(d => ({ ...d, faltan: d.faltan + (f.pagada ? 1 : 0) })), despues: f.pagada ? r.corriente : 0 };
+      if (f.pagada) c.pagadoCiclo = corte; else if (c.pagadoCiclo === corte) delete c.pagadoCiclo;
+      return null;
+    }
+  });
+  modal.calc = f => {
+    const r = calcDeuda(c, f); if (r.err) return esc(r.err);
+    const fila = (l, n, fuerte) => `<div style="display:flex;justify-content:space-between;gap:8px;padding:2px 0${fuerte ? ';font-weight:650' : ''}"><span>${l}</span><span>${money(n)}</span></div>`;
+    return fila('Deuda total', r.total) + (r.diferido ? fila('Diferido', r.diferido) : '') + (r.app ? fila('Diferido anotado en la app', r.app) : '') + (r.tras ? fila('Comprado después del corte', r.tras) : '') + fila('Corriente', r.corriente) + `<div style="border-top:1px solid var(--line);margin:4px 0"></div>` + fila('A pagar este mes', r.pagar, true);
+  };
+  pintarModal();
+}
+function formCorregirMes(id) {
+  const c = cuenta(id); if (!c) return;
+  formEntidad({
+    titulo: 'Corregir el valor del mes', vals: { valor: '' }, ok: 'Valor corregido',
+    campos: v => `<p class="sub" style="margin-bottom:10px">${esc(nombreCuenta(c))}. Según la app, te falta pagar <b>${money(pagoDelMes(c))}</b> este mes.</p>` + fNum('valor', '¿Cuánto te falta pagar según el banco?', v.valor, '0.00') + `<p class="hint">La diferencia (por ejemplo intereses o seguros) se suma o se resta de tu deuda.</p>`,
+    guardar: f => {
+      if (String(f.valor ?? '').trim() === '' || num(f.valor) < 0) return 'Escribe el valor que te cobra el banco.';
+      guardarPrevio(c);
+      if (c.pagadoCiclo === F.iso(F.corteHecho(c))) delete c.pagadoCiclo;
+      c.saldoInicial = r2(num(c.saldoInicial) + num(f.valor) - pagoExactoMes(c));
+      return null;
+    }
   });
 }
 function formPrestamo(id) {
@@ -1558,6 +1652,17 @@ const ACC = {
     c.pagadoCiclo = corte; Datos.guardar(); render(); aviso('Listo, marcada como pagada');
   },
   ojo: () => { ui.ojoCerrado = !ui.ojoCerrado; localStorage.setItem('fin-ojo', ui.ojoCerrado ? '1' : ''); render(); },
+  actualizarDeuda: v => formDeudaTarjeta(v), corregirMes: v => formCorregirMes(v),
+  masDiferido: () => { Object.assign(modal.vals, leerForm()); modal.vals.nDif = Math.min(MAX_DIFERIDOS, num(modal.vals.nDif) + 1); pintarModal(); },
+  deshacerDeuda: (v, b) => {
+    const c = cuenta(v), p = c && c.deudaPrev; if (!p) return;
+    if (!pedirSegundoToque(b, 'Toca otra vez para deshacer')) return;
+    c.saldoInicial = p.saldoInicial;
+    if (p.deudaBase) c.deudaBase = p.deudaBase; else delete c.deudaBase;
+    if (p.pagadoCiclo) c.pagadoCiclo = p.pagadoCiclo; else delete c.pagadoCiclo;
+    delete c.deudaPrev;
+    Datos.guardar(); cerrar(); render(); aviso('Volvió a como estaba');
+  },
   activarPush: () => activarPush(), probarPush: () => probarPush(), quitarPush: () => quitarPush(),
   ordenar: v => { ui.ordenar = ui.ordenar === v ? null : v; render(); },
   moverCuenta: v => {

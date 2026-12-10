@@ -73,7 +73,8 @@ const Fechas = (() => {
     if (man.corte) {
       const mc = parse(man.corte);
       if (mc >= h && diff(h, mc) <= 45) proxCorte = mc;
-      else if (mc < h && diff(mc, h) <= 45) { ultCorte = mc; const sig = fechaDia(mc.getFullYear(), mc.getMonth() + 1, t.corteDia); if (sig > proxCorte) proxCorte = sig; }
+      else if (mc < h && diff(mc, proxCorte) <= 15) { ultCorte = mc; proxCorte = corteEn(t, proxCorte.getFullYear(), proxCorte.getMonth() + 1); } // cortó antes de lo normal
+      else if (mc < h && Math.abs(diff(mc, ultCorte)) <= 15) ultCorte = mc;
     }
     let pago = pagoDeCorte(t, ultCorte), cortePago = ultCorte;
     if (pago < h) { pago = pagoDeCorte(t, proxCorte); cortePago = proxCorte; }
@@ -81,6 +82,13 @@ const Fechas = (() => {
     const pagoCompraHoy = pagoDeCorte(t, proxCorte);
     // cortePago: el corte al que corresponde el pago que viene (si ya pasó, la tarjeta lo muestra como "Cortó").
     return { proxCorte, ultCorte, cortePago, pago, pagoCompraHoy, diasCompra: diff(h, pagoCompraHoy) };
+  }
+  // Último corte ya hecho, contando el de hoy: lo comprado desde ese día se paga el mes siguiente.
+  const corteHecho = (t, h = hoy()) => infoTarjeta(t, sumarDias(h, 1)).ultCorte;
+  // Cuántos cortes hubo después de la fecha dada (los de los primeros 15 días son el mismo corte, movido a mano).
+  function cortesDesde(t, desde, h = hoy()) {
+    let n = 0;
+    for (let k = 0; ; k++) { const c = corteEn(t, desde.getFullYear(), desde.getMonth() + k); if (c > h) return n; if (diff(desde, c) > 15) n++; }
   }
   // Ciclos futuros para el calendario
   function ciclos(t, n, h = hoy()) {
@@ -100,5 +108,5 @@ const Fechas = (() => {
     return d;
   }
 
-  return { iso, parse, hoy, sumarDias, diff, corta, mesNombre, inicioSemana, inicioMes, fechaDia, habilAnterior, infoTarjeta, pagoPasado, ciclos, proximoPagoPrestamo };
+  return { iso, parse, hoy, sumarDias, diff, corta, mesNombre, inicioSemana, inicioMes, fechaDia, habilAnterior, infoTarjeta, pagoPasado, corteHecho, cortesDesde, ciclos, proximoPagoPrestamo };
 })();
