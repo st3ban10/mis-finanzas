@@ -837,25 +837,37 @@ const pushActivo = () => pushDisponible() && Notification.permission === 'grante
 function htmlPush() {
   if (!Nube.usuario) return '<p class="d">Inicia sesión para activarlas.</p>';
   if (!pushDisponible()) return '<p class="d">En el iPhone, abre la app desde el <b>ícono de la pantalla de inicio</b> (no desde Safari) y vuelve aquí para activarlas.</p>';
-  if (pushActivo()) return `<p class="d">✅ Activas en este dispositivo. Te avisan 5, 2 y 1 día antes de cada pago, el mismo día, y si se te pasa la fecha.</p><div class="btns" style="margin-top:10px"><button class="btn pri" data-a="probarPush">Enviar una prueba</button><button class="btn" data-a="quitarPush">Desactivar aquí</button></div>`;
+  if (pushActivo()) return `<p class="d">✅ Activas en este dispositivo. Te avisan todos los días desde 5 días antes de cada pago hasta que venza, y si se te pasa la fecha.</p><div class="btns" style="margin-top:10px"><button class="btn pri" data-a="probarPush">Enviar una prueba</button><button class="btn" data-a="quitarPush">Desactivar aquí</button></div>`;
   if (Notification.permission === 'denied') return '<p class="d">Están bloqueadas. Actívalas en los Ajustes de tu teléfono → Notificaciones → Finanzas, y vuelve aquí.</p>';
-  return '<p class="d">Te avisan 5, 2 y 1 día antes de cada pago, el mismo día, y si se te pasa la fecha.</p><div style="margin-top:10px"><button class="btn pri" data-a="activarPush">Activar notificaciones</button></div>';
+  return '<p class="d">Te avisan todos los días desde 5 días antes de cada pago hasta que venza, y si se te pasa la fecha.</p><div style="margin-top:10px"><button class="btn pri" data-a="activarPush">Activar notificaciones</button></div>';
 }
 const b64aBytes = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - s.length % 4) % 4)), c => c.charCodeAt(0));
+// Registra este dispositivo. Con renovar = true crea el registro desde cero.
+async function registrarPush(renovar) {
+  await navigator.serviceWorker.register('sw.js');
+  const reg = await navigator.serviceWorker.ready;
+  let sub = await reg.pushManager.getSubscription();
+  if (sub && renovar) { await sub.unsubscribe(); sub = null; }
+  if (!sub) {
+    const r = await fetch(URL_FUNCION + '?push=clave'); const clave = r.ok ? (await r.text()).trim() : '';
+    if (clave.length < 80) throw new Error('Falta actualizar el servidor');
+    sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64aBytes(clave) });
+  }
+  const j = sub.toJSON();
+  const { error } = await Nube.cliente.from('push_subs').upsert({ user_id: Nube.usuario.id, endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth });
+  if (error) { if (renovar) await sub.unsubscribe(); throw error; }
+}
+// Al abrir la app: si el teléfono perdió el registro de notificaciones, se vuelve a activar solo.
+async function revisarPush() {
+  if (!Nube.usuario || !pushActivo()) return;
+  try { await registrarPush(false); }
+  catch (e) { console.error(e); if (e && e.name === 'NotAllowedError') localStorage.removeItem('fin-push'); } // así Ajustes vuelve a mostrar el botón Activar
+}
 async function activarPush() {
   try {
     if (await Notification.requestPermission() !== 'granted') { render(); aviso('No se dio el permiso'); return; }
     aviso('Activando…');
-    await navigator.serviceWorker.register('sw.js');
-    const reg = await navigator.serviceWorker.ready;
-    const r = await fetch(URL_FUNCION + '?push=clave'); const clave = r.ok ? (await r.text()).trim() : '';
-    if (clave.length < 80) throw new Error('Falta actualizar el servidor');
-    let sub = await reg.pushManager.getSubscription();
-    if (sub) await sub.unsubscribe();
-    sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64aBytes(clave) });
-    const j = sub.toJSON();
-    const { error } = await Nube.cliente.from('push_subs').upsert({ user_id: Nube.usuario.id, endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth });
-    if (error) { await sub.unsubscribe(); throw error; }
+    await registrarPush(true);
     localStorage.setItem('fin-push', Nube.usuario.id);
     render(); aviso('Notificaciones activadas');
   } catch (e) { console.error(e); aviso('No se pudo activar: ' + (e.message || e)); }
@@ -1837,6 +1849,7 @@ async function arrancarConSesion() {
   $('#app').innerHTML = '<p class="sub" style="text-align:center;margin-top:80px">Cargando tus datos…</p>';
   await Nube.sincronizar();
   render();
+  revisarPush();
 }
 async function arrancar() {
   Datos.cargar();
