@@ -585,7 +585,9 @@ function rowTarjeta(c) {
   }
   const pct = cupo > 0 ? Math.min(100, deuda / cupo * 100) : 0;
   const ib = infoBase(c), tras = comprasTrasCorte(c);
-  const dif = c.corteDia && deuda > 0 ? `<div class="hint" style="margin-top:4px">A pagar este mes: <b>${money(aPagar)}</b>${tras ? ` · Para el próximo mes: ${money(tras)}` : ''}</div>` + ib.lista.map(d => ({ ...d, quedan: aPagar > 0 ? d.quedan : d.quedan - 1 })).filter(d => d.quedan > 0).map(d => `<div class="hint">· ${esc(d.nombre)}: cuota ${money(d.cuota)}, faltan ${d.quedan}</div>`).join('') + difs.map(x => `<div class="hint">· ${esc(x.m.categoria || 'Compra')} ${money(num(x.m.monto))}: cuota ${money(x.i.cuota)}, faltan ${x.i.restantes} de ${x.i.meses}</div>`).join('') : '';
+  const viejos = ib.lista.map(d => ({ ...d, quedan: aPagar > 0 ? d.quedan : d.quedan - 1 })).filter(d => d.quedan > 0);
+  const nDif = viejos.length + difs.length, lineas = viejos.map(d => `<div class="hint">· ${esc(d.nombre)}: cuota ${money(d.cuota)}, faltan ${d.quedan}</div>`).join('') + difs.map(x => `<div class="hint">· ${esc(x.m.categoria || 'Compra')} ${money(num(x.m.monto))}: cuota ${money(x.i.cuota)}, faltan ${x.i.restantes} de ${x.i.meses}</div>`).join('');
+  const dif = c.corteDia && deuda > 0 ? `<div class="hint" style="margin-top:4px">A pagar este mes: <b>${money(aPagar)}</b>${tras ? ` · Para el próximo mes: ${money(tras)}` : ''}</div>` + (nDif ? `<details class="info" style="margin:6px 0 0"><summary style="text-decoration:underline">Ver diferidos (${nDif})</summary><div style="margin-top:4px">${lineas}</div></details>` : "") : "";
   if (ui.ordenar === 'credito') return `<div class="card" style="display:flex;justify-content:space-between;gap:8px;align-items:center"><span class="t" style="display:flex;align-items:center">${bancoBadge(c)}${esc(nombreCuenta(c))}</span>${flechasOrden(c, 'credito')}</div>`;
   return `<div class="card click" data-a="editCuenta" data-v="${esc(c.id)}" style="cursor:pointer"><div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><span class="t" style="display:flex;align-items:center">${bancoBadge(c)}${esc(nombreCuenta(c))}</span>${pill}</div>${fechas}${cupo > 0 ? `<div class="bar"><i class="${pct > 70 ? 'bad' : pct > 40 ? 'warn' : ''}" style="width:${pct}%"></i></div><div class="hint">${money(deuda)} usados de ${money(cupo)} · libre ${money(cupo - deuda)}</div>` : `<div class="hint" style="margin-top:4px">Deuda: ${money(deuda)}</div>`}${dif}</div>`;
 }
@@ -1734,6 +1736,7 @@ const ACC = {
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-a]');
   if (!b) { if (e.target.id === 'modal') cerrar(); return; }
+  const det = e.target.closest("details"); if (det && b !== det && b.contains(det)) return; // lista desplegable dentro de una tarjeta: solo se abre o se cierra
   const fn = ACC[b.dataset.a];
   if (fn) { e.preventDefault(); fn(b.dataset.v, b); }
 });
@@ -1838,6 +1841,7 @@ async function arrancarConSesion() {
 async function arrancar() {
   Datos.cargar();
   Datos.alGuardar = () => Nube.programarSubida();
+  Nube.alLlegar(() => { if (!modal) render(); });
   Nube.alCambiar(() => { const el = $('#estadoNube'); if (el) el.innerHTML = textoEstadoNube(); });
   if (!Nube.iniciar()) { render(); aviso('Sin conexión: trabajando solo en este dispositivo'); return; }
   const u = await Nube.sesionActual().catch(() => null);
@@ -1846,7 +1850,10 @@ async function arrancar() {
 }
 // Al volver a la app (por ejemplo, del iPhone a la computadora) trae los cambios de la nube.
 document.addEventListener('visibilitychange', async () => {
-  if (document.visibilityState === 'visible' && Nube.usuario && !modal) { if (await Nube.sincronizar()) render(); }
+  if (!Nube.usuario) return;
+  if (document.visibilityState === 'hidden') { if (Nube.hayPendiente()) Nube.subirAhora(); return; } // al salir de la app, sube ya lo que falte
+  if (await Nube.sincronizar() && !modal) render();
 });
 window.addEventListener('online', () => { if (Nube.usuario) Nube.subirAhora(); });
+window.addEventListener('storage', e => { if (e.key === 'finanzas-esteban-v1' && e.newValue && Nube.usuario) { Datos.recargar(); if (!modal) render(); } });
 arrancar();

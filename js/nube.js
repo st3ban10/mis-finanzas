@@ -41,33 +41,65 @@ const Nube = (() => {
     await sb.auth.signOut();
     usuario = null;
     localStorage.removeItem(CLAVE_SYNC);
+    localStorage.removeItem(CLAVE_BASE);
   }
 
+  const CLAVE_BASE = 'fin-base'; // última versión que fue igual aquí y en la nube: sirve para saber qué cambió en cada lado
+  let cambios = 0; // cuenta los guardados, para no marcar como subido algo que cambió mientras subía
+  const mismaFecha = (a, b) => !!a && !!b && new Date(a).getTime() === new Date(b).getTime();
+  const leerBase = () => { try { return JSON.parse(localStorage.getItem(CLAVE_BASE)) || Datos.base(); } catch (e) { return Datos.base(); } };
+  const guardarBase = texto => { try { localStorage.setItem(CLAVE_BASE, texto); } catch (e) { localStorage.removeItem(CLAVE_BASE); } };
+  const limite = q => typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? q.abortSignal(AbortSignal.timeout(20000)) : q;
+
   async function bajar() {
-    const { data, error } = await sb.from('finanzas').select('datos, actualizado').eq('user_id', usuario.id).maybeSingle();
+    const { data, error } = await limite(sb.from('finanzas').select('datos, actualizado').eq('user_id', usuario.id)).maybeSingle();
     if (error) throw error;
     return data; // null si todavía no hay nada guardado
   }
-  async function subir() {
-    const actualizado = new Date().toISOString();
-    const { error } = await sb.from('finanzas').upsert({ user_id: usuario.id, datos: Datos.e, actualizado });
-    if (error) throw error;
-    escribirSync({ remoto: actualizado, pendiente: false });
+
+  // Deja igual este dispositivo y la nube: trae lo nuevo, lo une con lo que cambió aquí y sube el resultado.
+  // Solo sube si nadie más guardó entre medio; si pasó, vuelve a unir. Devuelve true si llegaron datos nuevos.
+  async function igualar() {
+    let llego = false;
+    for (let intento = 0; intento < 4; intento++) {
+      const remoto = await bajar();
+      if (!usuario) return llego;
+      const s = leerSync(); // se lee después de esperar, por si guardaste algo mientras tanto
+      if (remoto && !mismaFecha(remoto.actualizado, s.remoto)) {
+        Datos.reemplazar(s.pendiente ? Datos.mezclar(leerBase(), Datos.e, remoto.datos) : remoto.datos, true);
+        guardarBase(JSON.stringify(remoto.datos));
+        escribirSync({ remoto: remoto.actualizado, pendiente: !!s.pendiente });
+        llego = true;
+      }
+      if (remoto && !s.pendiente) return llego;
+      const foto = JSON.stringify(Datos.e), n = cambios, fila = { datos: JSON.parse(foto), actualizado: new Date().toISOString() };
+      const q = remoto
+        ? sb.from('finanzas').update(fila).eq('user_id', usuario.id).eq('actualizado', remoto.actualizado)
+        : sb.from('finanzas').insert({ user_id: usuario.id, ...fila });
+      const { data, error } = await limite(q.select('actualizado'));
+      if (error && error.code !== '23505') throw error; // 23505: otro dispositivo creó la fila primero
+      if (!error && data && data.length) {
+        guardarBase(foto);
+        escribirSync({ remoto: data[0].actualizado, pendiente: cambios !== n });
+        return llego;
+      }
+    }
+    throw new Error('Otro dispositivo está guardando. Intenta de nuevo.');
   }
+  let cola = Promise.resolve();
+  const enFila = fn => (cola = cola.then(fn, fn)); // una sincronización a la vez
 
   // Cada vez que la app guarda algo: se marca como pendiente y se sube a los pocos segundos.
   function programarSubida() {
+    cambios++;
     const s = leerSync(); s.pendiente = true; escribirSync(s); // aunque no haya internet, queda marcado para subirlo luego
     if (!usuario) return;
     clearTimeout(timer);
     timer = setTimeout(subirAhora, 1200);
   }
-  async function subirAhora() {
-    if (!usuario) return;
-    ponerEstado('subiendo');
-    try { await subir(); ponerEstado('ok'); }
-    catch (e) { ponerEstado(navigator.onLine ? 'error' : 'sin-conexion', e.message || String(e)); }
-  }
+  let alLlegar = () => {};
+  async function subirAhora() { if (await sincronizarDatos()) alLlegar(); }
+  const hayPendiente = () => !!leerSync().pendiente;
 
   // Al abrir la app o volver a ella: trae lo último de la nube, o sube lo que quedó pendiente.
   // Devuelve true si llegaron datos nuevos de la nube.
@@ -89,22 +121,12 @@ const Nube = (() => {
   }
   async function sincronizarDatos() {
     if (!usuario) return false;
+    clearTimeout(timer);
+    if (hayPendiente()) ponerEstado('subiendo');
     try {
-      const s = leerSync(), remoto = await bajar();
-      if (!remoto) { // primera vez: lo que ya tenías en este navegador pasa a la nube
-        await subir(); ponerEstado('ok'); return false;
-      }
-      if (s.pendiente) { // hiciste cambios sin internet: se suben
-        await subir(); ponerEstado('ok'); return false;
-      }
-      if (remoto.actualizado !== s.remoto) {
-        Datos.reemplazar(remoto.datos, true);
-        escribirSync({ remoto: remoto.actualizado, pendiente: false });
-        ponerEstado('ok');
-        return true;
-      }
+      const r = await enFila(igualar);
       ponerEstado('ok');
-      return false;
+      return r;
     } catch (e) {
       ponerEstado(navigator.onLine ? 'error' : 'sin-conexion', e.message || String(e));
       return false;
@@ -115,6 +137,8 @@ const Nube = (() => {
     iniciar, sesionActual, entrar, crearCuenta, salir, sincronizar, programarSubida, subirAhora, info,
     get usuario() { return usuario; },
     get disponible() { return !!sb; },
+    hayPendiente,
+    alLlegar(fn) { alLlegar = fn; },
     alCambiar(fn) { alCambiarEstado = fn; },
     get cliente() { return sb; }
   };
